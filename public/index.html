@@ -275,9 +275,9 @@
       const copyButtons = document.querySelectorAll('[data-copies]');
       const senderList = document.getElementById('senders');
       const newSender = document.getElementById('new-sender');
-      const parseMessage = document.getElementById('parse-message');
-      const addMessage = document.getElementById('add-message');
-      const messages = document.querySelectorAll('.message');
+      const parseMessageElement = document.getElementById('parse-message');
+      const addMessageElement = document.getElementById('add-message');
+      const messageElements = document.querySelectorAll('.message');
 
       // Second-level labels that registries use under country codes, as in co.nz or com.au.
       const registryLabels = new Set('ac co com cri edu gen geek gov govt health iwi kiwi maori mil net org parliament school'.split(' '));
@@ -432,12 +432,12 @@
       }
 
       // Calls a reader and returns its result, or shows in the place given why the text was refused and returns null.
-      function tryReading(reader, text, place) {
+      function tryReading(reader, text, messageElement) {
         try {
           return reader(text);
         } catch (error) {
           if (!(error instanceof SyntaxError)) throw error;
-          report(place, `${error.message} The sender list is unchanged.`, true);
+          report(messageElement, `${error.message} The sender list is unchanged.`, true);
           return null;
         }
       }
@@ -484,14 +484,14 @@
       }
 
       function clearMessages() {
-        for (const message of messages) message.textContent = '';
+        for (const messageElement of messageElements) messageElement.textContent = '';
       }
 
       // Shows a message beside the control it is about. Only the latest one stays, because an older one may no longer hold.
-      function report(place, text, isError = false) {
+      function report(messageElement, text, isError = false) {
         clearMessages();
-        place.textContent = text;
-        place.classList.toggle('error', isError);
+        messageElement.textContent = text;
+        messageElement.classList.toggle('error', isError);
       }
 
       function setSenders(list) {
@@ -567,14 +567,14 @@
       }
 
       document.getElementById('parse').addEventListener('click', () => {
-        const result = tryReading(readFilter, filterInput.value, parseMessage);
+        const result = tryReading(readFilter, filterInput.value, parseMessageElement);
         if (!result) return;
         const { list, hasMore, hasOtherConditions } = result;
         const unique = uniqueSenders(list);
         setSenders(unique);
         const duplicates = list.length - unique.length;
         report(
-          parseMessage,
+          parseMessageElement,
           [
             `Read ${pluralise(unique.length, 'sender')}.`,
             duplicates > 0 && `Merged ${pluralise(duplicates, 'duplicate')}.`,
@@ -589,13 +589,15 @@
       document.getElementById('add-form').addEventListener('submit', (event) => {
         event.preventDefault();
         if (!newSender.value.trim()) return;
-        const added = tryReading(readSenders, newSender.value, addMessage);
+        const added = tryReading(readSenders, newSender.value, addMessageElement);
         if (!added) return;
         const updated = uniqueSenders([...senders, ...added]);
         const isAlreadyListed = updated.length === senders.length;
+        const duplicates = senders.length + added.length - updated.length;
         setSenders(updated);
         newSender.value = '';
-        if (isAlreadyListed) report(addMessage, 'Already in the list.');
+        if (isAlreadyListed) report(addMessageElement, 'Already in the list.');
+        else if (duplicates > 0) report(addMessageElement, `Merged ${pluralise(duplicates, 'duplicate')}.`);
       });
 
       document.getElementById('sort').addEventListener('click', () => {
@@ -605,14 +607,14 @@
       for (const button of copyButtons) {
         button.addEventListener('click', async () => {
           const output = document.getElementById(button.dataset.copies);
-          const message = button.previousElementSibling;
+          const messageElement = button.parentElement.querySelector('.message');
           try {
             await navigator.clipboard.writeText(output.value);
-            report(message, 'Copied.');
+            report(messageElement, 'Copied.');
           } catch {
             output.focus();
             output.select();
-            report(message, 'The browser blocked copying. The text is selected, so copy it with the keyboard.', true);
+            report(messageElement, 'The browser blocked copying. The text is selected, so copy it with the keyboard.', true);
           }
         });
       }

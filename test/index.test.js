@@ -171,7 +171,11 @@ describe('editing', () => {
   test('updates the replacement on add and remove', () => {
     parse('from:(a@example.com)');
     add('b@example.org OR "A@example.com"');
+    expect(status()).toBe('Merged 1 duplicate.');
     add('Jane');
+    expect(status()).toBe('');
+    add('A@example.com');
+    expect(status()).toBe('Already in the list.');
     expect(fromField()).toBe('a@example.com OR b@example.org OR Jane');
     window.document.querySelectorAll('#senders button')[2].click();
     window.document.querySelectorAll('#senders button')[1].click();
