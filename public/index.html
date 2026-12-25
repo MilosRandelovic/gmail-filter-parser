@@ -420,8 +420,8 @@
         // A copy can start after the first "Matches:". What it then starts with is the rest of a filter when a "Do this:"
         // follows, and the page's own headings otherwise.
         const startsInsideFilter = parts.length > 1 && /\S.*Do this:/s.test(parts[0]);
-        // Every other filter that mentions from:, even in an exclusion, counts as more to read, because later filters are
-        // not parsed. So does the rest of a filter at the start.
+        // Whether another filter holds more to read is judged only by whether it mentions from:, even in an exclusion,
+        // because later filters are not parsed. The rest of a filter at the start always counts.
         const filters = parts
           .map((part) => part.replace(/Do this:.*$/s, ''))
           .filter((part, index) => /from:/i.test(part) || (index === 0 && startsInsideFilter));
