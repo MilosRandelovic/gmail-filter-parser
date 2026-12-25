@@ -127,8 +127,10 @@ describe('parsing', () => {
   });
 
   test('merges senders that differ only in case, or in quotes or brackets around an address, and says so', () => {
-    parse('from:(a@example.com OR A@Example.com OR "a@example.com" OR <a@example.com> OR b@example.com)');
-    expect(listedSenders()).toEqual(['a@example.com', 'b@example.com']);
+    parse(
+      'from:(a@example.com OR A@Example.com OR "a@example.com" OR <a@example.com> OR b@example.com OR "Jane Doe" OR Jane Doe OR "*@example.org" OR *@example.org)',
+    );
+    expect(listedSenders()).toEqual(['a@example.com', 'b@example.com', '"Jane Doe"', 'Jane Doe', '"*@example.org"', '*@example.org']);
     expect(status()).toContain('Merged 3 duplicates');
   });
 

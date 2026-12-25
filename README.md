@@ -22,7 +22,7 @@ The replacement comes in two versions: the bare list for the From field, and `fr
 - `from:a@example.com OR b@example.org`, without parentheses, is read as two senders. In a Gmail search the `from:` may cover only the first, so the replacement can match different mail.
 - Text that cannot be read whole as a sender list leaves the current list as it is, and the page says why.
 - Without `from:`, a single name counts as ordinary text unless it is in quotes; add it by hand instead.
-- When a paste holds several `from:` conditions, as several filters do, only the first with senders is read, and the page says so.
+- When a paste holds several separate `from:` conditions, not joined by `OR` or braces, as several filters do, only the first with senders is read, and the page says so.
 - A name of several words is written in parentheses beside other senders, as in `(Jane Doe) OR news@example.com`, so that its words stay together.
 
 ## Develop
