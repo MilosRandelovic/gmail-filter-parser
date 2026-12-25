@@ -37,12 +37,16 @@ describe('parsing', () => {
     ['a From field with one sender', ' a@example.com\n', ['a@example.com']],
     ['a from: with bare senders after it', 'Matches: from:a@example.com OR b@example.org Do this: Star it', ['a@example.com', 'b@example.org']],
     ['a from: on every sender', '(from:a@example.com OR from:(b@example.org OR c@example.net))', ['a@example.com', 'b@example.org', 'c@example.net']],
+    ['a group after a bare sender', 'from:a@example.com OR (b@example.org OR c@example.net)', ['a@example.com', 'b@example.org', 'c@example.net']],
+    ['a bare sender before a from:', 'a@example.com OR from:(b@example.org OR c@example.net)', ['a@example.com', 'b@example.org', 'c@example.net']],
+    ['braces', '{from:a@example.com from:{b@example.org c@example.net}}', ['a@example.com', 'b@example.org', 'c@example.net']],
+    ['a quoted name alone', '"Example Shop"', ['"Example Shop"']],
     ['nested lists', 'from:((a@example.com OR b@example.org) OR (c@example.net))', ['a@example.com', 'b@example.org', 'c@example.net']],
     ['doubled parentheses', 'from:((Jane Doe OR a@example.com))', ['Jane Doe', 'a@example.com']],
     ['a quoted name with syntax in it', 'from:("Shop (NZ) OR Co" OR a@example.com)', ['"Shop (NZ) OR Co"', 'a@example.com']],
     [
       'a list beside other conditions',
-      'from:(a@example.com OR b@example.org) subject:(c OR d) -from:(e@example.org)',
+      'from:(a@example.com OR b@example.org) subject:(c OR d) -from:(e@example.org) -{from:f@example.org g} has:attachment',
       ['a@example.com', 'b@example.org'],
     ],
     ['names and domains', 'from:("Example Shop" OR *@example.com OR Jane Doe)', ['"Example Shop"', '*@example.com', 'Jane Doe']],
@@ -52,26 +56,41 @@ describe('parsing', () => {
     expect(listedSenders()).toEqual(expected);
   });
 
-  test('reads both of its own outputs back unchanged', () => {
+  test.each([['from-output'], ['words-output']])('reads its own replacement in %s back unchanged', (output) => {
+    const senders = ['a@example.com', '"Example Shop"', 'Jane Doe', '@example.org'];
     parse('Matches: (from:(a@example.com OR "Example Shop" OR Jane Doe OR @example.org))');
-    const [from, words] = [fromField(), wordsField()];
-    expect(from).toBe('a@example.com OR "Example Shop" OR Jane Doe OR @example.org');
-    expect(words).toBe(`from:(${from})`);
-    parse(from);
-    expect(fromField()).toBe(from);
-    parse(words);
-    expect(wordsField()).toBe(words);
+    const replacement = element(output).value;
+    parse('from:(other@example.net)');
+    parse(replacement);
+    expect(listedSenders()).toEqual(senders);
+    expect(element(output).value).toBe(replacement);
+  });
+
+  test('writes an unquoted name in parentheses beside other senders only', () => {
+    parse('from:(Jane Doe)');
+    expect(wordsField()).toBe('from:(Jane Doe)');
+    add('a@example.com');
+    expect(wordsField()).toBe('from:((Jane Doe) OR a@example.com)');
+    expect(fromField()).toBe('(Jane Doe) OR a@example.com');
   });
 
   test.each([
     ['other conditions only', 'subject:(hello OR offer@example.com)'],
     ['free text', 'Skip Inbox, Apply label'],
+    ['free text with an address in it', 'Please write to b@example.org today'],
+    ['addresses without OR between them', 'b@example.org, c@example.net'],
     ['an empty list', 'from:()'],
     ['only excluded senders', '-from:(b@example.org)'],
+    ['excluded senders in a group', 'subject:(invoice) -{from:b@example.org} -(from:(c@example.net))'],
     ['excluded senders inside the list', 'from:(b@example.org OR -c@example.net)'],
     ['a nested group that is not a list', 'from:(b@example.org OR (c@example.net d@example.net))'],
-    ['another condition inside the group', '(b@example.org OR subject:hello)'],
-    ['an unopened bracket', 'b@example.org) OR c@example.net'],
+    ['another condition among the senders', 'from:(b@example.org OR subject:hello OR from:c@example.net)'],
+    ['another condition as an alternative', 'from:(b@example.org) OR subject:hello'],
+    ['senders under another condition of the same filter', 'Matches: subject:(b@example.org OR c@example.net) Do this: Delete it'],
+    ['an unopened parenthesis', 'b@example.org) OR c@example.net'],
+    ['a list cut off before its end', 'from:(b@example.org OR c@exam'],
+    ['an OR with nothing after it', 'b@example.org OR'],
+    ['an unpaired quote', 'from:("Shop OR b@example.org)'],
   ])('keeps the list and reports %s', (_description, text) => {
     parse('from:(a@example.com)');
     parse(text);
@@ -85,10 +104,10 @@ describe('parsing', () => {
     expect(status()).toContain('Merged 1 duplicate');
   });
 
-  test('says when it reads only one of several conditions', () => {
-    parse('from:(a@example.com)\nfrom:(b@example.org)');
+  test('says when it reads only the first of several filters', () => {
+    parse('Matches: from:(a@example.com)\nDo this: Star it\nMatches: from:(b@example.org)\nDo this: Delete it');
     expect(listedSenders()).toEqual(['a@example.com']);
-    expect(status()).toContain('Only one of 2');
+    expect(status()).toContain('Only the first of 2');
   });
 
   test('shows pasted markup as text', () => {
@@ -99,31 +118,31 @@ describe('parsing', () => {
 });
 
 describe('editing', () => {
-  test('updates the new filter on add and remove', () => {
+  test('updates the replacement on add and remove', () => {
     parse('from:(a@example.com)');
     add('b@example.org OR A@example.com');
     expect(fromField()).toBe('a@example.com OR b@example.org');
-    window.document.querySelector('#senders button').click();
-    expect(fromField()).toBe('b@example.org');
+    window.document.querySelectorAll('#senders button')[1].click();
+    expect(fromField()).toBe('a@example.com');
     window.document.querySelector('#senders button').click();
     expect(fromField()).toBe('');
     expect(wordsField()).toBe('');
   });
 
-  test('refuses a sender that would break the filter', () => {
+  test.each([['b@example.org) subject:(x'], ['"Example Shop'], ['b@example.org c@example.net']])('refuses to add %s', (text) => {
     parse('from:(a@example.com)');
-    add('b@example.org) subject:(x');
+    add(text);
     expect(fromField()).toBe('a@example.com');
     expect(status()).toContain('unchanged');
   });
 
   test.each([
-    ['to the top', 2, 0, ['c@x.com', 'a@x.com', 'b@x.com']],
-    ['to the bottom', 0, 3, ['b@x.com', 'c@x.com', 'a@x.com']],
-    ['down by one', 0, 2, ['b@x.com', 'a@x.com', 'c@x.com']],
-    ['nowhere', 1, 2, ['a@x.com', 'b@x.com', 'c@x.com']],
+    ['to the top', 2, 0, ['c@example.com', 'a@example.com', 'b@example.com']],
+    ['to the bottom', 0, 3, ['b@example.com', 'c@example.com', 'a@example.com']],
+    ['down by one', 0, 2, ['b@example.com', 'a@example.com', 'c@example.com']],
+    ['nowhere', 1, 2, ['a@example.com', 'b@example.com', 'c@example.com']],
   ])('moves a sender %s', (_description, fromIndex, insertionIndex, expected) => {
-    parse('from:(a@x.com OR b@x.com OR c@x.com)');
+    parse('from:(a@example.com OR b@example.com OR c@example.com)');
     window.moveSender(fromIndex, insertionIndex);
     expect(listedSenders()).toEqual(expected);
     expect(fromField()).toBe(expected.join(' OR '));

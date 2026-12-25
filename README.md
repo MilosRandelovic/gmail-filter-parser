@@ -4,22 +4,24 @@ A one-page tool for editing the senders in a Gmail filter. Paste the filter from
 
 ## Use
 
-Open [milosrandelovic.github.io/gmail-filter-parser](https://milosrandelovic.github.io/gmail-filter-parser/), or open `public/index.html` from a checkout. The page is one HTML file with no dependencies, and its content security policy stops it from sending what you paste anywhere.
+Open [milosrandelovic.github.io/gmail-filter-parser](https://milosrandelovic.github.io/gmail-filter-parser/), or open `public/index.html` from a checkout. The page is one HTML file with no dependencies, and it sends nothing you paste anywhere: its content security policy blocks requests, and the script does not navigate.
 
 It reads the sender list from any of these places:
 
-| Pasted from                         | Example                                                                        |
-| ----------------------------------- | ------------------------------------------------------------------------------ |
-| The filter list in Gmail's settings | `Matches: (from:(news@example.com OR offers@example.org)) Do this: Skip Inbox` |
-| The From field                      | `news@example.com OR offers@example.org`, with or without parentheses          |
-| The Has the words field             | `from:(news@example.com OR offers@example.org)`, or `from:` on each sender     |
+| Pasted from                         | Example                                                                                        |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
+| The filter list in Gmail's settings | `Matches: (from:(news@example.com OR offers@example.org)) Do this: Skip Inbox`                 |
+| The From field                      | `news@example.com OR offers@example.org`, with or without parentheses                          |
+| The Has the words field             | `from:(news@example.com OR offers@example.org)`, or `from:` on each sender with `OR` or braces |
 
 The replacement comes in two versions: the bare list for the From field, and `from:(…)` for the Has the words field.
 
 - Only senders are handled. Other conditions, such as a subject, are not carried over, so when a field holds them, replace only its `from:` part.
 - Senders that differ only in case are merged.
 - Sorting groups senders by their base domain, so `mail.example.co.nz` sits beside `example.co.nz`.
-- Text that cannot be read as a sender list leaves the current list as it is and says so.
+- Text that cannot be read whole as a sender list leaves the current list as it is and says so. A single name without quotes counts as ordinary text; add it by hand instead.
+- When a paste holds several filters, only the first one with senders is read, and the page says so.
+- A name of several words is written in parentheses beside other senders, as in `(Jane Doe) OR news@example.com`, so that its words stay together.
 
 ## Develop
 

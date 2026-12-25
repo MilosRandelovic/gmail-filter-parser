@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
-    <meta name="description" content="Edit the sender list of a Gmail filter: paste it, add, remove or sort senders, and copy the new filter back.">
-    <!-- The policy is what keeps a pasted filter on this page: with no source allowed, the browser refuses every request the page could make. -->
+    <meta name="description" content="Edit the sender list of a Gmail filter: paste it, add, remove or sort senders, and copy the replacement back.">
+    <!-- With no source allowed, the browser refuses to load anything or to send a request or a form. It does not stop the page from navigating, so the script never does. -->
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
@@ -297,88 +297,113 @@
       let draggedIndex = null;
 
       function tokenise(text) {
-        return text.match(/"[^"]*"|[(){}"]|[^\s(){}"]+/g) ?? [];
+        return text.match(/"[^"]*"|-(?=[({"])|[(){}"]|[^\s(){}"]+/g) ?? [];
       }
 
-      const isFrom = (token) => /^from:/i.test(token);
-      // Anything but a sender: a bracket, OR, an excluded term such as -from:x, or another operator such as subject:.
-      const isSyntax = (token) => token === 'OR' || /^(?:[(){}-]|[a-z_]+:)/i.test(token);
-      const isSeveralWords = (sender) => /^[^"].* /.test(sender);
-
-      function dropFromPrefix(tokens) {
-        const rest = tokens.shift().slice('from:'.length);
-        if (rest) tokens.unshift(rest);
-      }
-
-      // Consumes senders separated by OR up to the closing bracket or the end. Returns null for anything that is not
-      // such a list. Several words from a group beside other senders are refused too, because without the group's
-      // brackets they would no longer belong together.
-      function readList(tokens) {
-        const senders = [];
-        let words = [];
-        const endSender = () => {
-          if (words.length > 0) senders.push(words.join(' '));
-          words = [];
-        };
-        while (tokens.length > 0 && tokens[0] !== ')') {
-          if (isFrom(tokens[0])) dropFromPrefix(tokens);
-          const token = tokens.shift();
-          if (token === 'OR') {
-            endSender();
-          } else if (token === '(') {
-            const group = readList(tokens);
-            const isOnlyChild = senders.length === 0 && (tokens.length === 0 || tokens[0] === ')');
-            const isFollowedProperly = tokens.length === 0 || tokens[0] === ')' || tokens[0] === 'OR';
-            if (!group || words.length > 0 || !isFollowedProperly || (!isOnlyChild && group.some(isSeveralWords))) return null;
-            senders.push(...group);
-          } else if (token === undefined || isSyntax(token)) {
-            return null;
-          } else {
-            words.push(token);
-          }
-        }
-        tokens.shift();
-        endSender();
-        return senders;
-      }
-
-      // Consumes what follows from: together with the senders joined to it by OR, with or without a from: of their own.
-      function readFromCondition(tokens) {
-        const operands = [];
-        do {
-          if (isFrom(tokens[0])) dropFromPrefix(tokens);
-          if (tokens[0] === '(') {
+      // Parses a Gmail search up to the given closing token, or to the end when there is none. A node is one of
+      // { text, isWords }, { any: nodes }, { all: nodes }, { operator, operand } and { excluded: node }. Neighbouring
+      // words form one text, so that an unquoted name stays whole. Throws on anything malformed.
+      function parseSearch(tokens, closing) {
+        const terms = [];
+        let isAfterOr = false;
+        while (tokens.length > 0 && tokens[0] !== closing) {
+          if (tokens[0] === 'OR') {
+            if (isAfterOr || terms.length === 0) throw new SyntaxError('OR without a term before it');
             tokens.shift();
-            operands.push(readList(tokens));
-          } else {
-            operands.push(tokens.length > 0 && !isSyntax(tokens[0]) ? [tokens.shift()] : null);
+            isAfterOr = true;
+            continue;
           }
-        } while (tokens[0] === 'OR' && tokens.length > 1 && (isFrom(tokens[1]) || !isSyntax(tokens[1])) && tokens.shift());
-        if (operands.includes(null) || (operands.length > 1 && operands.flat().some(isSeveralWords))) return null;
-        return operands.flat();
+          const node = parseTerm(tokens);
+          const previous = terms.at(-1)?.at(-1);
+          if (isAfterOr) terms.at(-1).push(node);
+          else if (node.isWords && previous?.isWords && closing !== '}') previous.text += ` ${node.text}`;
+          else terms.push([node]);
+          isAfterOr = false;
+        }
+        if (isAfterOr || terms.length === 0) throw new SyntaxError('A term is missing');
+        if (tokens.shift() !== closing) throw new SyntaxError('A bracket is not closed');
+        // Braces join their terms with OR, as in {from:a from:b}.
+        if (closing === '}') return { any: terms.flat() };
+        const nodes = terms.map((alternatives) => (alternatives.length === 1 ? alternatives[0] : { any: alternatives }));
+        return nodes.length === 1 ? nodes[0] : { all: nodes };
       }
 
-      // The sender list as the From field holds it, with no from: in front.
-      function readFromField(text) {
-        const tokens = tokenise(text);
-        const list = readList(tokens);
-        return tokens.length === 0 ? list : null;
+      function parseTerm(tokens) {
+        const token = tokens.shift();
+        if (token === '(') return parseSearch(tokens, ')');
+        if (token === '{') return parseSearch(tokens, '}');
+        if (/^[)}"]$/.test(token)) throw new SyntaxError(`Unexpected ${token}`);
+        if (token.startsWith('"')) return { text: token, isWords: false };
+
+        const [, prefix, rest] = token.match(/^(-|[a-z_]+:)(.*)$/i) ?? [];
+        const hasOperand = rest || (tokens.length > 0 && !/^(?:[)}]|OR)$/.test(tokens[0]));
+        if (prefix && hasOperand) {
+          if (rest) tokens.unshift(rest);
+          const operand = parseTerm(tokens);
+          return prefix === '-' ? { excluded: operand } : { operator: prefix.toLowerCase(), operand };
+        }
+        return { text: token, isWords: true };
       }
 
-      // Returns the first readable sender list and how many separate from: conditions the text holds.
+      function hasFrom(node) {
+        if (node.operator) return node.operator === 'from:';
+        const children = node.any ?? node.all ?? (node.excluded ? [node.excluded] : []);
+        return children.some(hasFrom);
+      }
+
+      // The senders of a node that is nothing but a list of them. Throws for any other node, because senders taken from
+      // a part of a condition would make a filter that matches different mail.
+      function sendersIn(node) {
+        if (node.any) return node.any.flatMap(sendersIn);
+        if (node.operator === 'from:') return sendersIn(node.operand);
+        // An address among other words is a sentence, or a list without OR, rather than a name.
+        const isName = node.text && !(/\s/.test(node.text) && node.isWords && looksLikeAddress(node.text));
+        if (!isName) throw new SyntaxError('Not a list of senders');
+        return [node.text];
+      }
+
+      function looksLikeAddress(text) {
+        return /@|\w\.[a-z]{2,}/i.test(text);
+      }
+
+      // One sender list for each from: condition that the search requires, leaving its other conditions out.
+      function fromConditions(node) {
+        if (node.all) return node.all.flatMap(fromConditions);
+        return node.excluded || !hasFrom(node) ? [] : [sendersIn(node)];
+      }
+
+      // Reads what the user typed or pasted without from:, such as the text of the From field.
+      function readSenders(text) {
+        return sendersIn(parseSearch(tokenise(text)));
+      }
+
+      // Returns a sender list for each from: condition in the pasted text. Throws when one cannot be read whole.
       function readFilter(text) {
-        const tokens = tokenise(text);
-        if (!tokens.some(isFrom)) {
-          // Free text would otherwise pass as one long name and replace the list.
-          const looksLikeSenders = /\sOR\s|\S[@.]\w|@\w/.test(text);
-          return { list: looksLikeSenders ? readFromField(text) : null, conditionCount: 0 };
+        // The settings page writes each filter as "Matches: <search> Do this: <actions>".
+        const rows = [...text.matchAll(/Matches:(.*?)(?=Do this:|Matches:|$)/gs)].map(([, search]) => search);
+        const searches = rows.length > 0 ? rows : [text.replace(/Do this:.*$/s, '')];
+        const lists = searches.flatMap((search) => fromConditions(parseSearch(tokenise(search))));
+        if (lists.length > 0 || rows.length > 0) return lists;
+
+        const list = readSenders(searches[0]);
+        // A lone name cannot be told from a line of ordinary text, so it counts only in quotes.
+        const [first] = list;
+        return list.length > 1 || first.startsWith('"') || looksLikeAddress(first) ? [list] : [];
+      }
+
+      // Calls a reader and returns its result, or null when the text is malformed or not a list of senders.
+      function tryReading(reader, text) {
+        try {
+          return reader(text);
+        } catch (error) {
+          if (error instanceof SyntaxError) return null;
+          throw error;
         }
-        const conditions = [];
-        while (tokens.length > 0) {
-          if (isFrom(tokens[0])) conditions.push(readFromCondition(tokens));
-          else tokens.shift();
-        }
-        return { list: conditions.find((list) => list?.length > 0) ?? null, conditionCount: conditions.length };
+      }
+
+      // Beside other senders an unquoted name goes in parentheses, which hold its words together around the OR.
+      function writeSenders(list) {
+        return list.map((sender) => (list.length > 1 && /^[^"].*\s/.test(sender) ? `(${sender})` : sender)).join(' OR ');
       }
 
       // Gmail ignores case in addresses, so senders that differ only in case are the same sender.
@@ -386,11 +411,13 @@
         const seen = new Set();
         return candidates.filter((sender) => {
           const key = sender.toLowerCase();
-          return !seen.has(key) && seen.add(key);
+          const isNew = !seen.has(key);
+          seen.add(key);
+          return isNew;
         });
       }
 
-      // The registrable domain, so mail.example.co.nz sorts beside example.co.nz. A sender without a domain is its own key.
+      // The base domain, so mail.example.co.nz sorts beside example.co.nz. A sender without a domain is its own key.
       function baseDomain(sender) {
         const domain = sender
           .slice(sender.lastIndexOf('@') + 1)
@@ -417,7 +444,7 @@
       function setSenders(list) {
         senders = list;
         senderList.replaceChildren(...senders.map(createSenderItem));
-        const joined = senders.join(' OR ');
+        const joined = writeSenders(senders);
         fromOutput.value = joined;
         wordsOutput.value = joined && `from:(${joined})`;
         document.getElementById('sender-count').textContent = senders.length || '';
@@ -487,11 +514,12 @@
       }
 
       document.getElementById('parse').addEventListener('click', () => {
-        const { list, conditionCount } = readFilter(filterInput.value);
-        if (!list?.length) {
-          report('No sender list found that can be read. The sender list is unchanged.', true);
+        const lists = tryReading(readFilter, filterInput.value);
+        if (!lists?.length) {
+          report('No list of senders found that can be read whole. The sender list is unchanged.', true);
           return;
         }
+        const [list] = lists;
         const unique = uniqueSenders(list);
         setSenders(unique);
         const duplicates = list.length - unique.length;
@@ -499,7 +527,7 @@
           [
             `Read ${pluralise(unique.length, 'sender')}.`,
             duplicates > 0 && `Merged ${pluralise(duplicates, 'duplicate')}.`,
-            conditionCount > 1 && `Only one of ${conditionCount} from: conditions was read.`,
+            lists.length > 1 && `Only the first of ${lists.length} from: conditions was read.`,
           ]
             .filter(Boolean)
             .join(' '),
@@ -509,8 +537,8 @@
       document.getElementById('add-form').addEventListener('submit', (event) => {
         event.preventDefault();
         if (!newSender.value.trim()) return;
-        const added = readFromField(newSender.value);
-        if (!added?.length) {
+        const added = tryReading(readSenders, newSender.value);
+        if (!added) {
           report('That cannot be read as a sender. The list is unchanged.', true);
           return;
         }
