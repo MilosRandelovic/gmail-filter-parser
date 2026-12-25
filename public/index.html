@@ -300,35 +300,37 @@
         return text.match(/"[^"]*"|[(){}"]|[^\s(){}"]+/g) ?? [];
       }
 
+      const isConjunction = (token) => token === 'OR' || token === 'AND';
+
       // Parses a Gmail search up to the closing bracket, or to the end of the text when no closing is given. A node is
       // one of { text, isUnquoted }, { any: nodes }, { all: nodes }, { operator, operand } and { excluded: node }.
-      // Neighbouring unquoted words form one text, so that a name stays whole. The messages of the errors thrown here
-      // and in the readers below are shown to the user.
+      // Neighbouring unquoted words form one text, so that a name stays whole. tryReading shows the
+      // message of every SyntaxError to the user.
       function parseSearch(tokens, closing) {
-        // Every group is required; the nodes inside one group are alternatives joined by OR.
+        // Outside braces every group is required, and the nodes inside one group are alternatives joined by OR.
         const groups = [];
-        let isAfterOr = false;
+        let conjunction = null;
         while (tokens.length > 0 && tokens[0] !== closing) {
-          if (tokens[0] === 'OR') {
-            if (isAfterOr || groups.length === 0) throw new SyntaxError('An OR has nothing before it.');
-            tokens.shift();
-            isAfterOr = true;
+          if (isConjunction(tokens[0])) {
+            if (conjunction || groups.length === 0) throw new SyntaxError(`${tokens[0]} has nothing before it.`);
+            conjunction = tokens.shift();
             continue;
           }
           const node = parseNode(tokens);
           const previous = groups.at(-1)?.at(-1);
-          if (isAfterOr) groups.at(-1).push(node);
-          else if (node.isUnquoted && previous?.isUnquoted && closing !== '}') previous.text += ` ${node.text}`;
+          if (conjunction === 'OR') groups.at(-1).push(node);
+          else if (!conjunction && node.isUnquoted && previous?.isUnquoted && closing !== '}') previous.text += ` ${node.text}`;
           else groups.push([node]);
-          isAfterOr = false;
+          conjunction = null;
         }
-        if (isAfterOr) throw new SyntaxError('An OR has nothing after it.');
+        if (conjunction) throw new SyntaxError(`${conjunction} has nothing after it.`);
         if (closing && tokens.shift() !== closing) throw new SyntaxError('A bracket is not closed, so the filter may be cut off.');
         if (groups.length === 0) throw new SyntaxError('There are no senders to read.');
         // Braces join their nodes with OR, as in {from:a from:b}.
         if (closing === '}') return { any: groups.flat() };
         const nodes = groups.map((alternatives) => (alternatives.length === 1 ? alternatives[0] : { any: alternatives }));
-        return nodes.length === 1 ? nodes[0] : { all: nodes };
+        // A nested group of required nodes adds nothing to the group around it.
+        return nodes.length === 1 ? nodes[0] : { all: nodes.flatMap((node) => node.all ?? [node]) };
       }
 
       function parseNode(tokens) {
@@ -340,7 +342,11 @@
         if (token.startsWith('"')) return { text: token, isUnquoted: false };
 
         const [, prefix, rest] = token.match(/^(-|[a-z_]+:)(.*)$/i) ?? [];
-        const hasOperand = rest || (tokens.length > 0 && !/^(?:[)}]|OR)$/.test(tokens[0]));
+        const next = tokens[0];
+        const isNextOperand = next && !/^[)}]$/.test(next) && !isConjunction(next);
+        // In "subject:Re: from:(…)" the from: is a condition of its own, not what "Re:" applies to.
+        const isNextFrom = prefix !== '-' && /^from:/i.test(next);
+        const hasOperand = rest || (isNextOperand && !isNextFrom);
         if (prefix && hasOperand) {
           if (rest) tokens.unshift(rest);
           const operand = parseNode(tokens);
@@ -362,13 +368,13 @@
 
       function readSender({ text, isUnquoted }) {
         if (!isUnquoted) return text;
-        const words = text.split(/[\s,;]+/);
-        const danglingPrefix = words.find((word) => /^(?:-|[a-z_]+:)$/i.test(word));
-        if (danglingPrefix) throw new SyntaxError(`There is nothing after "${danglingPrefix}".`);
+        const sender = text.replace(/^[\s,;]+|[\s,;]+$/g, '');
+        const words = sender.split(/[\s,;]+/);
+        if (words.some((word) => /^(?:-|[a-z_]+:)?$/i.test(word))) throw new SyntaxError(`"${text}" is not a whole sender.`);
         // An address among other words is a sentence, or a list without OR. A name may hold a domain, as in Example.com Team.
-        const isSeveral = words.length > 1 && (text.includes('@') || words.every(looksLikeAddress));
-        if (isSeveral) throw new SyntaxError(`"${text.slice(0, 60)}" is not one sender. Senders need OR between them.`);
-        return text;
+        const isSeveral = words.length > 1 && (sender.includes('@') || words.every(looksLikeAddress));
+        if (isSeveral) throw new SyntaxError(`"${sender.slice(0, 60)}" is not one sender. Senders need OR between them.`);
+        return sender;
       }
 
       // The senders of a node that is nothing but a list of them. Throws for any other node, because senders taken from
@@ -385,18 +391,17 @@
         return (node.any ?? node.all ?? []).some(holdsUnquotedAddress);
       }
 
-      // One sender list for each from: condition that the search requires, leaving its other conditions out.
-      function fromConditions(node) {
-        const conditions = node.all ?? [node];
-        const lists = conditions.flatMap((condition) => {
-          if (condition.all) return fromConditions(condition);
-          return condition.excluded || !hasFrom(condition) ? [] : [sendersIn(condition)];
-        });
+      // One sender list for each from: condition that the search requires, and whether the search has other conditions.
+      function includedSenderLists(search) {
+        const conditions = search.all ?? [search];
+        const isIncluded = (condition) => !condition.excluded && hasFrom(condition);
+        const lists = conditions.filter(isIncluded).map(sendersIn);
+        const others = conditions.filter((condition) => !isIncluded(condition));
         // Beside from:a, an address is more likely a sender that has lost its OR than a condition of its own.
-        if (lists.length > 0 && conditions.some((condition) => !hasFrom(condition) && holdsUnquotedAddress(condition))) {
+        if (lists.length > 0 && others.some(holdsUnquotedAddress)) {
           throw new SyntaxError('An address stands beside the from: condition. Senders need OR between them.');
         }
-        return lists;
+        return { lists, hasOtherConditions: others.length > 0 };
       }
 
       // Reads what the user typed or pasted without from:, such as the text of the From field.
@@ -405,23 +410,24 @@
       }
 
       // Returns the first sender list in the pasted text, whether the text holds more from: conditions, and whether the
-      // filter it comes from has conditions of other kinds.
+      // filter it comes from has other conditions.
       function readFilter(text) {
         // The settings page writes each filter as "Matches: <search> Do this: <actions>".
-        const parts = text.split('Matches:').map((part) => part.replace(/Do this:.*$/s, ''));
-        // A copy can start after the first "Matches:", so the part before it counts too when it holds a from:.
-        const filters = parts.filter((part) => /from:/i.test(part));
+        const parts = text.split('Matches:');
+        // A copy can start after the first "Matches:". What it then starts with is the rest of a filter when a "Do this:"
+        // follows, and the page's own headings otherwise.
+        const startsInsideFilter = parts.length > 1 && /\S.*Do this:/s.test(parts[0]);
+        // Later filters are not parsed, so a from: anywhere in one, even an excluded one, counts as more to read.
+        const filters = parts
+          .map((part) => part.replace(/Do this:.*$/s, ''))
+          .filter((part, index) => /from:/i.test(part) || (index === 0 && startsInsideFilter));
         for (const [index, filter] of filters.entries()) {
-          const search = parseSearch(tokenise(filter));
-          const [list, ...others] = fromConditions(search);
-          if (list) {
-            const hasOtherConditions = search.all?.some((node) => node.excluded || !hasFrom(node)) ?? false;
-            return { list, hasMore: others.length > 0 || index < filters.length - 1, hasOtherConditions };
-          }
+          const { lists, hasOtherConditions } = includedSenderLists(parseSearch(tokenise(filter)));
+          if (lists.length > 0) return { list: lists[0], hasMore: lists.length > 1 || index < filters.length - 1, hasOtherConditions };
         }
         if (filters.length > 0 || parts.length > 1) throw new SyntaxError('There is no from: condition with senders to include.');
 
-        const list = readSenders(parts[0]);
+        const list = readSenders(text);
         const [first] = list;
         const isLoneName = list.length === 1 && !first.startsWith('"') && (/\s/.test(first) || !looksLikeAddress(first));
         if (isLoneName) throw new SyntaxError('This could be ordinary text. Put a name in quotes, or add it by hand.');

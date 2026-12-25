@@ -41,11 +41,22 @@ describe('parsing', () => {
     ['a bare sender before a from:', 'a@example.com OR from:(b@example.org OR c@example.net)', ['a@example.com', 'b@example.org', 'c@example.net']],
     ['braces', '{from:a@example.com from:{b@example.org c@example.net}}', ['a@example.com', 'b@example.org', 'c@example.net']],
     ['a name with a domain in it', 'from:(Example.com Team OR a@example.com)', ['Example.com Team', 'a@example.com']],
-    ['a filter whose other condition ends in a colon', 'from:(a@example.com) subject:(Re:)', ['a@example.com']],
+    ['a filter whose other condition ends in a colon', 'subject:Re: from:(a@example.com) subject:(Re:)', ['a@example.com']],
+    ['conditions joined by AND', 'from:example.com OR example.org AND has:attachment', ['example.com', 'example.org']],
+    ['a sender with a stray comma', 'from:(a@example.com, OR b@example.org)', ['a@example.com', 'b@example.org']],
+    [
+      'the first filter that includes senders',
+      'Filters Matches: subject:hello Do this: Star it Matches: -from:(c@example.net) Do this: Delete it Matches: from:(a@example.com) Do this: Star it',
+      ['a@example.com'],
+    ],
     ['a quoted name alone', '"Example Shop"', ['"Example Shop"']],
     ['nested lists', 'from:((a@example.com OR b@example.org) OR (c@example.net))', ['a@example.com', 'b@example.org', 'c@example.net']],
     ['doubled parentheses', 'from:((Jane Doe OR a@example.com))', ['Jane Doe', 'a@example.com']],
-    ['a quoted name with syntax in it', 'from:("Shop (NZ) OR Co" OR a@example.com)', ['"Shop (NZ) OR Co"', 'a@example.com']],
+    [
+      'a quoted name with syntax in it',
+      'from:("Shop (NZ) - b@example.org OR Co" OR a@example.com)',
+      ['"Shop (NZ) - b@example.org OR Co"', 'a@example.com'],
+    ],
     [
       'a list beside other conditions',
       'from:(a@example.com OR b@example.org) subject:(c OR d) -from:(e@example.org) -{from:f@example.org g} has:attachment',
@@ -83,7 +94,10 @@ describe('parsing', () => {
     ['free text with a domain in it', 'See example.org for details'],
     ['addresses without OR between them', 'b@example.org c@example.net'],
     ['addresses joined by a comma', 'from:(b@example.org,c@example.net)'],
-    ['domains without OR between them', 'from:(example.org example.net)'],
+    ['domains without OR between them', 'from:(example.org, example.net,)'],
+    ['names that must both match', 'from:(Jane AND Doe)'],
+    ['a from: with nothing after it', 'from: OR Jane'],
+    ['a comma for a sender', 'from:(b@example.org OR ,)'],
     ['an address beside a from:', 'from:b@example.org c@example.net'],
     ['an address beside a name that is cut in two', 'from:Jane Doe OR b@example.org'],
     ['an address above a settings row without a from:', 'b@example.org Matches: subject:hello Do this: Delete it'],
@@ -102,6 +116,8 @@ describe('parsing', () => {
     ['a list cut off before its end', 'from:(b@example.org OR c@exam'],
     ['an OR with nothing before it', 'OR b@example.org'],
     ['an OR with nothing after it', 'b@example.org OR'],
+    ['a filter that starts partway through', 'b@example.org OR c@example.net) Do this: Star it Matches: from:(d@example.com) Do this: Delete it'],
+    ['an excluded from: after a space', 'subject:hello - from:(b@example.org)'],
     ['an unpaired quote', 'b@example.org OR "'],
   ])('keeps the list and reports %s', (_description, text) => {
     parse('from:(a@example.com)');
@@ -127,11 +143,15 @@ describe('parsing', () => {
     expect(status()).toContain('Only the first');
   });
 
-  test('says when the filter has other conditions', () => {
-    parse('from:(a@example.com)');
-    expect(status()).toBe('Read 1 sender.');
-    parse('from:(a@example.com) invoice');
-    expect(status()).toContain('left out');
+  test.each([
+    ['from:(a@example.com)', 'Read 1 sender.'],
+    ['from:(a@example.com) AND from:(b@example.org)', 'Read 1 sender. Only the first from: condition was read.'],
+    ['from:(a@example.com) invoice', 'Read 1 sender. The other conditions of the filter are left out.'],
+    ['from:(a@example.com) -from:(b@example.org)', 'Read 1 sender. The other conditions of the filter are left out.'],
+    ['from:(a@example.com) (-from:(b@example.org) -subject:(hello))', 'Read 1 sender. The other conditions of the filter are left out.'],
+  ])('says exactly what it left out of %s', (text, expected) => {
+    parse(text);
+    expect(status()).toBe(expected);
   });
 
   test('shows pasted markup as text', () => {
@@ -145,7 +165,9 @@ describe('editing', () => {
   test('updates the replacement on add and remove', () => {
     parse('from:(a@example.com)');
     add('b@example.org OR A@example.com');
-    expect(fromField()).toBe('a@example.com OR b@example.org');
+    add('Jane');
+    expect(fromField()).toBe('a@example.com OR b@example.org OR Jane');
+    window.document.querySelectorAll('#senders button')[2].click();
     window.document.querySelectorAll('#senders button')[1].click();
     expect(fromField()).toBe('a@example.com');
     window.document.querySelector('#senders button').click();
@@ -164,7 +186,8 @@ describe('editing', () => {
     ['to the top', 2, 0, ['c@example.com', 'a@example.com', 'b@example.com']],
     ['to the bottom', 0, 3, ['b@example.com', 'c@example.com', 'a@example.com']],
     ['down by one', 0, 2, ['b@example.com', 'a@example.com', 'c@example.com']],
-    ['nowhere', 1, 2, ['a@example.com', 'b@example.com', 'c@example.com']],
+    ['nowhere, above itself', 1, 1, ['a@example.com', 'b@example.com', 'c@example.com']],
+    ['nowhere, below itself', 1, 2, ['a@example.com', 'b@example.com', 'c@example.com']],
   ])('moves a sender %s', (_description, fromIndex, insertionIndex, expected) => {
     parse('from:(a@example.com OR b@example.com OR c@example.com)');
     window.moveSender(fromIndex, insertionIndex);

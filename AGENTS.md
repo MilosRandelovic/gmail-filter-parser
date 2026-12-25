@@ -10,7 +10,7 @@ A static page that edits the sender list of a Gmail filter. `public/index.html` 
 - `public/` is everything that is served, uploaded as it stands.
 - The script is plain JavaScript, so there is no `tsconfig.json` and no `build:check`. The function declarations at the top level of a classic script are properties of `window`, and the tests call some of them there; a module script would hide them.
 - `setSenders` is the only place that changes `senders`, and it redraws the list and both replacements from it, so they cannot get out of step. The other state is `draggedIndex`, which lasts for one drag.
-- A paste is parsed as a whole into a tree (`parseSearch`), and senders are taken only from a `from:` condition that is nothing but a list (`sendersIn`). Do not scan the text for senders instead, because what a scan skips, such as an exclusion around a group, changes which mail the replacement matches.
+- Each filter in a paste is parsed as a whole into a tree (`parseSearch`), and senders are taken only from a `from:` condition, or from a paste without one, that is nothing but a list (`sendersIn`). Do not scan the text for senders instead, because what a scan skips, such as an exclusion around a group, changes which mail the replacement matches.
 
 ## Conventions
 
@@ -26,11 +26,11 @@ A static page that edits the sender list of a Gmail filter. `public/index.html` 
 ## Behaviour
 
 - A paste is read wherever it comes from in Gmail: the settings page, the From field or the Has the words field, with or without parentheses, because Miloš has met both.
-- A `from:` condition that cannot be read whole leaves the list alone, and the page says why, because replacing the list would lose the user's edits and a partly read condition would match different mail. That covers an exclusion or another operator among the senders, unpaired brackets or quotes, and addresses with no `OR` between them, inside the condition or beside it.
+- A sender list that cannot be read whole, with `from:` or without, leaves the list alone, and the page says why, because replacing the list would lose the user's edits and a partly read condition would match different mail. That covers an exclusion or another operator among the senders, unpaired brackets or quotes, and addresses with no `OR` between them, inside the condition or beside it.
 - `from:a OR b` is read as two senders, although `from:` may cover only the first in a Gmail search and the replacement then matches different mail. The page is for sender lists, and there that text is far more likely a list that has lost its parentheses. For the same reason `Jane Doe OR a@example.com` is read as a name and an address.
 - Without `from:`, a lone unquoted name is refused, because it cannot be told from ordinary text. It can be added by hand.
 - Beside other senders, an unquoted name of several words is written in parentheses, so that its words stay together around the `OR`.
-- Filters copied together from the settings page are read in order up to the first `from:` condition with senders, and the page says that there are more. Later filters are not even parsed, because nothing is taken from them. Joining them would change what each matches.
+- Filters copied together from the settings page are read in order up to the first `from:` condition with senders, and the page says when there are more. Later filters are not even parsed, because nothing is taken from them, so an excluded `from:` in one counts as more too. Joining them would change what each matches.
 - Other conditions of the filter are left out, and the page says so.
 - Only the `from:` condition is written back; the page and the README tell the user to replace only that part.
 - `baseDomain` knows the common second-level registry labels under country codes, not the whole public suffix list, because it only decides the sort order.
