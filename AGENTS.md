@@ -30,7 +30,7 @@ A static page that edits the sender list of a Gmail filter. `public/index.html` 
 - `from:a OR b` is read as two senders, although `from:` may cover only the first in a Gmail search and the replacement then matches different mail. The page is for sender lists, and there that text is far more likely a list that has lost its parentheses. For the same reason `Jane Doe OR a@example.com` is read as a name and an address.
 - Without `from:`, a lone unquoted name is refused, because it cannot be told from ordinary text. It can be added by hand.
 - Beside other senders, an unquoted name of several words is written in parentheses, so that its words stay together around the `OR`.
-- Filters copied together from the settings page are read in order up to the first `from:` condition with senders, and the page says when there are more. Later filters are not even parsed, because nothing is taken from them, so an excluded `from:` in one counts as more too. Joining them would change what each matches.
+- Filters copied together from the settings page are read in order up to the first `from:` condition with senders, and the page says when there are more, filters skipped earlier included. Later filters are not even parsed, because nothing is taken from them, so an excluded `from:` in one counts as more too. Joining them would change what each matches.
 - Other conditions of the filter are left out, and the page says so.
 - Only the `from:` condition is written back; the page and the README tell the user to replace only that part.
 - `baseDomain` knows the common second-level registry labels under country codes, not the whole public suffix list, because it only decides the sort order.

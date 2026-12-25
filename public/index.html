@@ -408,8 +408,8 @@
         return sendersIn(parseSearch(tokenise(text)));
       }
 
-      // Returns the first sender list in the pasted text, whether the text holds more from: conditions, and whether the
-      // filter it comes from has other conditions.
+      // Returns the first sender list in the pasted text, whether the text holds more from: conditions or starts with the
+      // rest of another filter, and whether the filter it comes from has other conditions.
       function readFilter(text) {
         // The settings page writes each filter as "Matches: <search> Do this: <actions>".
         const parts = text.split('Matches:');
@@ -420,9 +420,9 @@
         const filters = parts
           .map((part) => part.replace(/Do this:.*$/s, ''))
           .filter((part, index) => /from:/i.test(part) || (index === 0 && startsInsideFilter));
-        for (const [index, filter] of filters.entries()) {
+        for (const filter of filters) {
           const { lists, hasOtherConditions } = includedSenderLists(parseSearch(tokenise(filter)));
-          if (lists.length > 0) return { list: lists[0], hasMore: lists.length > 1 || index < filters.length - 1, hasOtherConditions };
+          if (lists.length > 0) return { list: lists[0], hasMore: lists.length > 1 || filters.length > 1, hasOtherConditions };
         }
         if (filters.length > 0 || parts.length > 1) throw new SyntaxError('There is no from: condition with senders to include.');
 
@@ -568,7 +568,7 @@
           [
             `Read ${pluralise(unique.length, 'sender')}.`,
             duplicates > 0 && `Merged ${pluralise(duplicates, 'duplicate')}.`,
-            hasMore && 'Only the first from: condition was read.',
+            hasMore && 'Only the first from: condition with senders was read.',
             hasOtherConditions && 'The other conditions of the filter are left out.',
           ]
             .filter(Boolean)

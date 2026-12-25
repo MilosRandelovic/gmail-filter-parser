@@ -44,11 +44,6 @@ describe('parsing', () => {
     ['a filter whose other condition ends in a colon', 'subject:Re: from:(a@example.com) subject:(Re:)', ['a@example.com']],
     ['conditions joined by AND', 'from:example.com OR example.org AND has:attachment', ['example.com', 'example.org']],
     ['a sender with a stray comma', 'from:(a@example.com, OR b@example.org)', ['a@example.com', 'b@example.org']],
-    [
-      'the first filter that includes senders',
-      'Filters Matches: subject:hello Do this: Star it Matches: -from:(c@example.net) Do this: Delete it Matches: from:(a@example.com) Do this: Star it',
-      ['a@example.com'],
-    ],
     ['a quoted name alone', '"Example Shop"', ['"Example Shop"']],
     ['nested lists', 'from:((a@example.com OR b@example.org) OR (c@example.net))', ['a@example.com', 'b@example.org', 'c@example.net']],
     ['doubled parentheses', 'from:((Jane Doe OR a@example.com))', ['Jane Doe', 'a@example.com']],
@@ -137,6 +132,10 @@ describe('parsing', () => {
     ['two filters copied from after the first label', 'from:(a@example.com) Do this: Star it Matches: from:(b@example.org) Do this: Delete it'],
     ['a later filter that cannot be read', 'Matches: from:(a@example.com) Do this: Star it Matches: from:(b OR subject:c) Do this: Delete it'],
     ['two conditions in one filter', 'from:(a@example.com) from:(b@example.org)'],
+    [
+      'filters of which an earlier one only excludes senders',
+      'Filters\nMatches: subject:hello\nDo this: Star it\nMatches: -from:(c@example.net)\nDo this: Delete it\nMatches: from:(a@example.com)\nDo this: Star it',
+    ],
   ])('reads only the first from: condition of %s and says so', (_description, text) => {
     parse(text);
     expect(listedSenders()).toEqual(['a@example.com']);
@@ -145,7 +144,7 @@ describe('parsing', () => {
 
   test.each([
     ['from:(a@example.com)', 'Read 1 sender.'],
-    ['from:(a@example.com) AND from:(b@example.org)', 'Read 1 sender. Only the first from: condition was read.'],
+    ['from:(a@example.com) AND from:(b@example.org)', 'Read 1 sender. Only the first from: condition with senders was read.'],
     ['from:(a@example.com) invoice', 'Read 1 sender. The other conditions of the filter are left out.'],
     ['from:(a@example.com) -from:(b@example.org)', 'Read 1 sender. The other conditions of the filter are left out.'],
     ['from:(a@example.com) (subject:hello OR -from:(b@example.org))', 'Read 1 sender. The other conditions of the filter are left out.'],
