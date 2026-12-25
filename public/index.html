@@ -356,10 +356,10 @@
         return { text: token, isUnquoted: true };
       }
 
-      function hasFrom(node) {
+      // Whether the node asks for senders to include. A from: inside an exclusion does not.
+      function includesFrom(node) {
         if (node.operator) return node.operator === 'from:';
-        const children = node.any ?? node.all ?? (node.excluded ? [node.excluded] : []);
-        return children.some(hasFrom);
+        return (node.any ?? node.all ?? []).some(includesFrom);
       }
 
       function looksLikeAddress(text) {
@@ -394,9 +394,8 @@
       // One sender list for each from: condition that the search requires, and whether the search has other conditions.
       function includedSenderLists(search) {
         const conditions = search.all ?? [search];
-        const isIncluded = (condition) => !condition.excluded && hasFrom(condition);
-        const lists = conditions.filter(isIncluded).map(sendersIn);
-        const others = conditions.filter((condition) => !isIncluded(condition));
+        const lists = conditions.filter(includesFrom).map(sendersIn);
+        const others = conditions.filter((condition) => !includesFrom(condition));
         // Beside from:a, an address is more likely a sender that has lost its OR than a condition of its own.
         if (lists.length > 0 && others.some(holdsUnquotedAddress)) {
           throw new SyntaxError('An address stands beside the from: condition. Senders need OR between them.');

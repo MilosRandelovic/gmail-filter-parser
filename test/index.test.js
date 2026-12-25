@@ -148,6 +148,7 @@ describe('parsing', () => {
     ['from:(a@example.com) AND from:(b@example.org)', 'Read 1 sender. Only the first from: condition was read.'],
     ['from:(a@example.com) invoice', 'Read 1 sender. The other conditions of the filter are left out.'],
     ['from:(a@example.com) -from:(b@example.org)', 'Read 1 sender. The other conditions of the filter are left out.'],
+    ['from:(a@example.com) (subject:hello OR -from:(b@example.org))', 'Read 1 sender. The other conditions of the filter are left out.'],
     ['from:(a@example.com) (-from:(b@example.org) -subject:(hello))', 'Read 1 sender. The other conditions of the filter are left out.'],
   ])('says exactly what it left out of %s', (text, expected) => {
     parse(text);
