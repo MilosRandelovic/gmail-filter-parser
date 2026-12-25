@@ -26,7 +26,7 @@ A static page that edits the sender list of a Gmail filter. `public/index.html` 
 ## Behaviour
 
 - A paste is read wherever it comes from in Gmail: the settings page, the From field or the Has the words field, with or without parentheses, because Miloš has met both.
-- A sender list that cannot be read whole, with `from:` or without, leaves the list alone, and the page says why, because replacing the list would lose the user's edits and a partly read condition would match different mail. That covers an exclusion or another operator among the senders, unpaired brackets or quotes, and addresses with no `OR` between them, inside the condition or beside it.
+- A sender list that cannot be read whole, with `from:` or without, leaves the list alone, and the page says why, because replacing the list would lose the user's edits and a partly read condition would match different mail. That covers an exclusion or another operator among the senders, unpaired brackets or quotes, addresses with no `OR` between them, inside the condition or beside it, and addresses at the start of a paste that begins partway through a filter.
 - `from:a OR b` is read as two senders, although `from:` may cover only the first in a Gmail search and the replacement then matches different mail. The page is for sender lists, and there that text is far more likely a list that has lost its parentheses. For the same reason `Jane Doe OR a@example.com` is read as a name and an address.
 - Without `from:`, a lone unquoted name is refused, because it cannot be told from ordinary text. It can be added by hand.
 - Beside other senders, an unquoted name of several words is written in parentheses, so that its words stay together around the `OR`.

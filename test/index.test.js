@@ -91,6 +91,7 @@ describe('parsing', () => {
     ['addresses joined by a comma', 'from:(b@example.org,c@example.net)'],
     ['domains without OR between them', 'from:(example.org, example.net,)'],
     ['names that must both match', 'from:(Jane AND Doe)'],
+    ['AND between senders in braces', 'from:{b@example.org AND c@example.net}'],
     ['a from: with nothing after it', 'from: OR Jane'],
     ['a comma for a sender', 'from:(b@example.org OR ,)'],
     ['an address beside a from:', 'from:b@example.org c@example.net'],
@@ -112,6 +113,10 @@ describe('parsing', () => {
     ['an OR with nothing before it', 'OR b@example.org'],
     ['an OR with nothing after it', 'b@example.org OR'],
     ['a filter that starts partway through', 'b@example.org OR c@example.net) Do this: Star it Matches: from:(d@example.com) Do this: Delete it'],
+    [
+      'a filter that starts partway through without a bracket',
+      'b@example.org OR c@example.net Do this: Star it Matches: from:(d@example.com) Do this: Delete it',
+    ],
     ['an excluded from: after a space', 'subject:hello - from:(b@example.org)'],
     ['an unpaired quote', 'b@example.org OR "'],
   ])('keeps the list and reports %s', (_description, text) => {
