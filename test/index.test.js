@@ -127,11 +127,25 @@ describe('parsing', () => {
   });
 
   test('merges senders that differ only in case, or in quotes or brackets around an address, and says so', () => {
-    parse(
-      'from:(a@example.com OR A@Example.com OR "a@example.com" OR <a@example.com> OR b@example.com OR "Jane Doe" OR Jane Doe OR "*@example.org" OR *@example.org)',
-    );
-    expect(listedSenders()).toEqual(['a@example.com', 'b@example.com', '"Jane Doe"', 'Jane Doe', '"*@example.org"', '*@example.org']);
+    parse('from:(a@example.com OR A@Example.com OR "a@example.com" OR <a@example.com> OR b@example.com)');
+    expect(listedSenders()).toEqual(['a@example.com', 'b@example.com']);
     expect(status()).toContain('Merged 3 duplicates');
+  });
+
+  test('keeps a quoted name or pattern apart from the bare one', () => {
+    parse(
+      'from:("Jane" OR Jane OR "@example.org" OR @example.org OR "*@example.org" OR *@example.org OR "news@*.example.org" OR news@*.example.org)',
+    );
+    expect(listedSenders()).toEqual([
+      '"Jane"',
+      'Jane',
+      '"@example.org"',
+      '@example.org',
+      '"*@example.org"',
+      '*@example.org',
+      '"news@*.example.org"',
+      'news@*.example.org',
+    ]);
   });
 
   test.each([
@@ -173,11 +187,7 @@ describe('editing', () => {
   test('updates the replacement on add and remove', () => {
     parse('from:(a@example.com)');
     add('b@example.org OR "A@example.com"');
-    expect(status()).toBe('Merged 1 duplicate.');
     add('Jane');
-    expect(status()).toBe('');
-    add('A@example.com');
-    expect(status()).toBe('Already in the list.');
     expect(fromField()).toBe('a@example.com OR b@example.org OR Jane');
     window.document.querySelectorAll('#senders button')[2].click();
     window.document.querySelectorAll('#senders button')[1].click();
@@ -185,6 +195,16 @@ describe('editing', () => {
     window.document.querySelector('#senders button').click();
     expect(fromField()).toBe('');
     expect(wordsField()).toBe('');
+  });
+
+  test('says when an added sender is already listed', () => {
+    parse('from:(a@example.com)');
+    add('b@example.org OR "A@example.com"');
+    expect(status()).toBe('Merged 1 duplicate.');
+    add('Jane');
+    expect(status()).toBe('');
+    add('A@example.com');
+    expect(status()).toBe('Already in the list.');
   });
 
   test.each([['b@example.org) subject:(x'], ['"Example Shop'], ['b@example.org c@example.net']])('refuses to add %s', (text) => {

@@ -431,7 +431,7 @@
         return { list, hasMore: false, hasOtherConditions: false };
       }
 
-      // Calls a reader and returns its result, or shows in the place given why the text was refused and returns null.
+      // Calls a reader and returns its result, or shows in the message element given why the text was refused and returns null.
       function tryReading(reader, text, messageElement) {
         try {
           return reader(text);
@@ -447,10 +447,11 @@
         return list.map((sender) => (list.length > 1 && /^[^"].*\s/.test(sender) ? `(${sender})` : sender)).join(' OR ');
       }
 
-      // Gmail ignores case in addresses, and quotes or angle brackets around a whole address do not change it.
+      // Gmail ignores case, and quotes or angle brackets around an address do not change it. A pattern with * keeps its
+      // quotes, because it is not known that Gmail reads the two alike.
       function senderKey(sender) {
         const key = sender.toLowerCase();
-        return key.match(/^["<]+([^\s"<>*]+@[^\s"<>]+)[">]+$/)?.[1] ?? key;
+        return key.match(/^["<]+([^\s"<>*]+@[^\s"<>*]+)[">]+$/)?.[1] ?? key;
       }
 
       function uniqueSenders(candidates) {
