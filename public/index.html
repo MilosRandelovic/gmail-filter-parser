@@ -447,11 +447,16 @@
         return list.map((sender) => (list.length > 1 && /^[^"].*\s/.test(sender) ? `(${sender})` : sender)).join(' OR ');
       }
 
-      // Gmail ignores case in addresses, so senders that differ only in case are the same sender.
+      // Gmail ignores case in addresses, and quotes or angle brackets around a whole address do not change it.
+      function senderKey(sender) {
+        const key = sender.toLowerCase();
+        return key.match(/^["<]+([^\s"<>]+@[^\s"<>]+)[">]+$/)?.[1] ?? key;
+      }
+
       function uniqueSenders(candidates) {
         const seen = new Set();
         return candidates.filter((sender) => {
-          const key = sender.toLowerCase();
+          const key = senderKey(sender);
           const isNew = !seen.has(key);
           seen.add(key);
           return isNew;

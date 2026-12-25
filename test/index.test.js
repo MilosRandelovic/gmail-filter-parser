@@ -126,10 +126,10 @@ describe('parsing', () => {
     expect(status()).toContain('unchanged');
   });
 
-  test('merges senders that differ only in case and says so', () => {
-    parse('from:(a@example.com OR A@Example.com OR b@example.com)');
+  test('merges senders that differ only in case, or in quotes or brackets around an address, and says so', () => {
+    parse('from:(a@example.com OR A@Example.com OR "a@example.com" OR <a@example.com> OR b@example.com)');
     expect(listedSenders()).toEqual(['a@example.com', 'b@example.com']);
-    expect(status()).toContain('Merged 1 duplicate');
+    expect(status()).toContain('Merged 3 duplicates');
   });
 
   test.each([
@@ -170,7 +170,7 @@ describe('parsing', () => {
 describe('editing', () => {
   test('updates the replacement on add and remove', () => {
     parse('from:(a@example.com)');
-    add('b@example.org OR A@example.com');
+    add('b@example.org OR "A@example.com"');
     add('Jane');
     expect(fromField()).toBe('a@example.com OR b@example.org OR Jane');
     window.document.querySelectorAll('#senders button')[2].click();

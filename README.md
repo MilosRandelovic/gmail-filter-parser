@@ -17,7 +17,7 @@ It reads the sender list from any of these places:
 The replacement comes in two versions: the bare list for the From field, and `from:(…)` for the Has the words field.
 
 - Only senders are handled. Other conditions, such as a subject, are not carried over, so when a field holds them, replace only its `from:` part.
-- Senders that differ only in case are merged.
+- Duplicates are merged, also when they differ only in case or in quotes or angle brackets around an address.
 - Sorting groups senders by their base domain, so `mail.example.co.nz` sits beside `example.co.nz`.
 - `from:a@example.com OR b@example.org`, without parentheses, is read as two senders. In a Gmail search the `from:` may cover only the first, so the replacement can match different mail.
 - Text that cannot be read whole as a sender list leaves the current list as it is, and the page says why.
