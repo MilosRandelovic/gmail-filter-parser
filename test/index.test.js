@@ -54,7 +54,7 @@ describe('parsing', () => {
     ],
     [
       'a list beside other conditions',
-      'from:(a@example.com OR b@example.org) subject:(c OR d) -from:(e@example.org) -{from:f@example.org g} has:attachment',
+      'from:(a@example.com OR b@example.org) to:(c@example.net OR d) rfc822msgid:d@example.org -from:(e@example.org) -{from:f@example.org g} has:attachment',
       ['a@example.com', 'b@example.org'],
     ],
     ['names and domains', 'from:("Example Shop" OR *@example.com OR Jane Doe)', ['"Example Shop"', '*@example.com', 'Jane Doe']],
@@ -133,7 +133,7 @@ describe('parsing', () => {
   });
 
   test.each([
-    ['two filters', 'Matches: from:(a@example.com) Do this: Star it Matches: from:(b@example.org) Do this: Delete it'],
+    ['two filters', 'Matches: from:(a@example.com)\nDo this: Forward to c@example.net\nMatches: from:(b@example.org)\nDo this: Delete it'],
     ['two filters copied from after the first label', 'from:(a@example.com) Do this: Star it Matches: from:(b@example.org) Do this: Delete it'],
     ['a later filter that cannot be read', 'Matches: from:(a@example.com) Do this: Star it Matches: from:(b OR subject:c) Do this: Delete it'],
     ['two conditions in one filter', 'from:(a@example.com) from:(b@example.org)'],
@@ -141,7 +141,7 @@ describe('parsing', () => {
       'filters of which an earlier one only excludes senders',
       'Filters\nMatches: subject:hello\nDo this: Star it\nMatches: -from:(c@example.net)\nDo this: Delete it\nMatches: from:(a@example.com)\nDo this: Star it',
     ],
-  ])('reads only the first from: condition of %s and says so', (_description, text) => {
+  ])('reads only the first from: condition with senders of %s and says so', (_description, text) => {
     parse(text);
     expect(listedSenders()).toEqual(['a@example.com']);
     expect(status()).toContain('Only the first');
