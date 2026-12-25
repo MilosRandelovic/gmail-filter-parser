@@ -14,7 +14,7 @@ const element = (id) => window.document.getElementById(id);
 const listedSenders = () => [...window.document.querySelectorAll('#senders span')].map((label) => label.textContent);
 const fromField = () => element('from-output').value;
 const wordsField = () => element('words-output').value;
-const status = () => element('status').textContent;
+const status = () => [...window.document.querySelectorAll('[role=status]')].map((message) => message.textContent).join('');
 
 function parse(text) {
   element('filter-input').value = text;

@@ -80,10 +80,6 @@
         gap: 0.5rem;
       }
 
-      .end {
-        justify-content: end;
-      }
-
       textarea,
       input {
         width: 100%;
@@ -139,25 +135,13 @@
         outline-offset: 2px;
       }
 
-      /* Sticks to the bottom of the window, so the outcome is in view whichever button was pressed. */
-      #status {
-        position: sticky;
-        bottom: 1rem;
-        max-width: 44rem;
-        margin: 1.5rem auto 0;
-        padding: 0.6rem 0.9rem;
-        border: 1px solid var(--accent);
-        border-radius: 6px;
-        background: var(--surface);
+      .message {
+        flex: 1;
+        color: var(--muted);
         font-size: 0.9rem;
       }
 
-      #status:empty {
-        visibility: hidden;
-      }
-
-      #status.error {
-        border-color: var(--error);
+      .message.error {
         color: var(--error);
       }
 
@@ -238,7 +222,8 @@
         <label class="heading" for="filter-input">Current filter</label>
         <p class="muted">Paste it from the filter list in Gmail's settings, or from the From or Has the words field.</p>
         <textarea id="filter-input" spellcheck="false" placeholder="from:(news@example.com OR offers@example.org)"></textarea>
-        <div class="bar end">
+        <div class="bar">
+          <span id="parse-message" class="message" role="status"></span>
           <button id="parse" class="primary" type="button">Parse</button>
         </div>
       </section>
@@ -261,6 +246,7 @@
           >
           <button type="submit">Add</button>
         </form>
+        <p id="add-message" class="message" role="status"></p>
       </section>
 
       <section>
@@ -268,18 +254,19 @@
         <p class="muted">Copy the version for the field you are filling in Gmail's filter editor.</p>
         <div class="bar">
           <label for="from-output">For <strong>From</strong></label>
-          <button class="primary" type="button" data-copies="from-output" data-field="From">Copy</button>
+          <span class="message" role="status"></span>
+          <button class="primary" type="button" data-copies="from-output">Copy</button>
         </div>
         <textarea id="from-output" readonly></textarea>
         <div class="bar">
           <label for="words-output">For <strong>Has the words</strong></label>
-          <button type="button" data-copies="words-output" data-field="Has the words">Copy</button>
+          <span class="message" role="status"></span>
+          <button type="button" data-copies="words-output">Copy</button>
         </div>
         <textarea id="words-output" readonly></textarea>
         <p class="muted">If that field holds other conditions, replace only its from: part.</p>
       </section>
     </main>
-    <p id="status" role="status"></p>
 
     <script>
       const filterInput = document.getElementById('filter-input');
@@ -288,7 +275,9 @@
       const copyButtons = document.querySelectorAll('[data-copies]');
       const senderList = document.getElementById('senders');
       const newSender = document.getElementById('new-sender');
-      const status = document.getElementById('status');
+      const parseMessage = document.getElementById('parse-message');
+      const addMessage = document.getElementById('add-message');
+      const messages = document.querySelectorAll('.message');
 
       // Second-level labels that registries use under country codes, as in co.nz or com.au.
       const registryLabels = new Set('ac co com cri edu gen geek gov govt health iwi kiwi maori mil net org parliament school'.split(' '));
@@ -442,13 +431,13 @@
         return { list, hasMore: false, hasOtherConditions: false };
       }
 
-      // Calls a reader and returns its result, or reports why the text was refused and returns null.
-      function tryReading(reader, text) {
+      // Calls a reader and returns its result, or shows in the place given why the text was refused and returns null.
+      function tryReading(reader, text, place) {
         try {
           return reader(text);
         } catch (error) {
           if (!(error instanceof SyntaxError)) throw error;
-          report(`${error.message} The sender list is unchanged.`, true);
+          report(place, `${error.message} The sender list is unchanged.`, true);
           return null;
         }
       }
@@ -489,12 +478,19 @@
         return `${count} ${noun}${count === 1 ? '' : 's'}`;
       }
 
-      function report(message, isError = false) {
-        status.textContent = message;
-        status.classList.toggle('error', isError);
+      function clearMessages() {
+        for (const message of messages) message.textContent = '';
+      }
+
+      // Shows a message beside the control it is about. Only the latest one stays, because an older one may no longer hold.
+      function report(place, text, isError = false) {
+        clearMessages();
+        place.textContent = text;
+        place.classList.toggle('error', isError);
       }
 
       function setSenders(list) {
+        clearMessages();
         senders = list;
         senderList.replaceChildren(...senders.map(createSenderItem));
         const joined = writeSenders(senders);
@@ -525,7 +521,6 @@
         removeButton.setAttribute('aria-label', `Remove ${sender}`);
         removeButton.addEventListener('click', () => {
           setSenders(senders.toSpliced(index, 1));
-          report(`Removed ${sender}.`);
           (senderList.children[Math.min(index, senders.length - 1)]?.querySelector('button') ?? newSender).focus();
         });
 
@@ -567,13 +562,14 @@
       }
 
       document.getElementById('parse').addEventListener('click', () => {
-        const result = tryReading(readFilter, filterInput.value);
+        const result = tryReading(readFilter, filterInput.value, parseMessage);
         if (!result) return;
         const { list, hasMore, hasOtherConditions } = result;
         const unique = uniqueSenders(list);
         setSenders(unique);
         const duplicates = list.length - unique.length;
         report(
+          parseMessage,
           [
             `Read ${pluralise(unique.length, 'sender')}.`,
             duplicates > 0 && `Merged ${pluralise(duplicates, 'duplicate')}.`,
@@ -588,30 +584,30 @@
       document.getElementById('add-form').addEventListener('submit', (event) => {
         event.preventDefault();
         if (!newSender.value.trim()) return;
-        const added = tryReading(readSenders, newSender.value);
+        const added = tryReading(readSenders, newSender.value, addMessage);
         if (!added) return;
         const updated = uniqueSenders([...senders, ...added]);
-        const addedCount = updated.length - senders.length;
+        const isAlreadyListed = updated.length === senders.length;
         setSenders(updated);
         newSender.value = '';
-        report(addedCount > 0 ? `Added ${pluralise(addedCount, 'sender')}.` : 'Already in the list.');
+        if (isAlreadyListed) report(addMessage, 'Already in the list.');
       });
 
       document.getElementById('sort').addEventListener('click', () => {
         setSenders(senders.toSorted(compareSenders));
-        report('Sorted by domain.');
       });
 
       for (const button of copyButtons) {
         button.addEventListener('click', async () => {
           const output = document.getElementById(button.dataset.copies);
+          const message = button.previousElementSibling;
           try {
             await navigator.clipboard.writeText(output.value);
-            report(`Copied for the ${button.dataset.field} field.`);
+            report(message, 'Copied.');
           } catch {
             output.focus();
             output.select();
-            report('The browser blocked copying. The text is selected, so copy it with the keyboard.', true);
+            report(message, 'The browser blocked copying. The text is selected, so copy it with the keyboard.', true);
           }
         });
       }
