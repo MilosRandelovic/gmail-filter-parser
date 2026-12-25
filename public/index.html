@@ -330,7 +330,7 @@
         // Braces join their nodes with OR, as in {from:a from:b}.
         if (closing === '}') return { any: groups.flat() };
         const nodes = groups.map((alternatives) => (alternatives.length === 1 ? alternatives[0] : { any: alternatives }));
-        // A nested group of required nodes adds nothing to the group around it.
+        // A nested { all } is merged into the one around it, so that includedSenderLists sees every required condition.
         return nodes.length === 1 ? nodes[0] : { all: nodes.flatMap((node) => node.all ?? [node]) };
       }
 
