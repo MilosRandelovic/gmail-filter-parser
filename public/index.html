@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="description" content="Edit the sender list of a Gmail filter: paste it, add, remove or sort senders, and copy the new filter back.">
+    <!-- The policy is what keeps a pasted filter on this page: with no source allowed, the browser refuses every request the page could make. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    >
+    <title>Gmail filter parser</title>
+    <style>
+      :root {
+        --background: light-dark(#f6f7f5, #161917);
+        --surface: light-dark(#ffffff, #1f2421);
+        --text: light-dark(#1c211e, #e6eae7);
+        --muted: light-dark(#5b655f, #9ba69f);
+        --border: light-dark(#d5dad6, #38403b);
+        --accent: light-dark(#1b6b4a, #6cc79c);
+        --on-accent: light-dark(#ffffff, #10231a);
+        --error: light-dark(#a8321f, #f0917f);
+        --monospace: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 2.5rem 1.25rem 4rem;
+        background: var(--background);
+        color: var(--text);
+        font:
+          1rem / 1.5 system-ui,
+          sans-serif;
+      }
+
+      main {
+        display: grid;
+        gap: 2rem;
+        max-width: 44rem;
+        margin: 0 auto;
+      }
+
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+
+      h1 {
+        font-size: 1.6rem;
+        letter-spacing: -0.015em;
+      }
+
+      h2,
+      label.heading {
+        font-size: 1rem;
+        font-weight: 650;
+      }
+
+      section {
+        display: grid;
+        gap: 0.6rem;
+      }
+
+      .muted {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+
+      .end {
+        justify-content: end;
+      }
+
+      textarea,
+      input {
+        width: 100%;
+        padding: 0.6rem 0.75rem;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface);
+        color: inherit;
+        font: 0.875rem / 1.5 var(--monospace);
+      }
+
+      textarea {
+        display: block;
+        min-height: 8rem;
+        resize: vertical;
+        overflow-wrap: anywhere;
+      }
+
+      ::placeholder {
+        color: var(--muted);
+        opacity: 0.75;
+      }
+
+      button {
+        padding: 0.45rem 0.9rem;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface);
+        color: inherit;
+        font:
+          500 0.9rem / 1.4 system-ui,
+          sans-serif;
+        cursor: pointer;
+      }
+
+      button:disabled {
+        color: var(--muted);
+        cursor: default;
+      }
+
+      button:hover:not(:disabled) {
+        border-color: var(--accent);
+      }
+
+      button.primary:not(:disabled) {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      /* Sticks to the bottom of the window, so the outcome is in view whichever button was pressed. */
+      #status {
+        position: sticky;
+        bottom: 1rem;
+        max-width: 44rem;
+        margin: 1.5rem auto 0;
+        padding: 0.6rem 0.9rem;
+        border: 1px solid var(--accent);
+        border-radius: 6px;
+        background: var(--surface);
+        font-size: 0.9rem;
+      }
+
+      #status:empty {
+        visibility: hidden;
+      }
+
+      #status.error {
+        border-color: var(--error);
+        color: var(--error);
+      }
+
+      #senders {
+        margin: 0;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface);
+        list-style: none;
+      }
+
+      #senders:empty::before {
+        display: block;
+        padding: 1rem 0.75rem;
+        color: var(--muted);
+        font-size: 0.9rem;
+        content: "No senders yet. Parse a filter or add one below.";
+      }
+
+      #senders li {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.3rem 0.4rem 0.3rem 0.75rem;
+        cursor: grab;
+      }
+
+      #senders li + li {
+        border-top: 1px solid var(--border);
+      }
+
+      #senders li.dragging {
+        opacity: 0.4;
+      }
+
+      #senders li.drop-before {
+        box-shadow: inset 0 2px var(--accent);
+      }
+
+      #senders li.drop-after {
+        box-shadow: inset 0 -2px var(--accent);
+      }
+
+      #senders span {
+        flex: 1;
+        min-width: 0;
+        font: 0.875rem / 1.5 var(--monospace);
+        overflow-wrap: anywhere;
+      }
+
+      #senders button {
+        padding: 0.2rem 0.6rem;
+        border-color: transparent;
+        background: none;
+        color: var(--muted);
+        font-size: 0.825rem;
+      }
+
+      #senders button:hover {
+        color: var(--error);
+      }
+
+      #add-form {
+        display: flex;
+        gap: 0.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Gmail filter parser</h1>
+        <p class="muted">Edit the senders in a Gmail filter. What you paste never leaves this page.</p>
+      </header>
+
+      <section>
+        <label class="heading" for="filter-input">Current filter</label>
+        <p class="muted">Paste it from the filter list in Gmail's settings, or from the From or Has the words field.</p>
+        <textarea id="filter-input" spellcheck="false" placeholder="from:(news@example.com OR offers@example.org)"></textarea>
+        <div class="bar end">
+          <button id="parse" class="primary" type="button">Parse</button>
+        </div>
+      </section>
+
+      <section>
+        <div class="bar">
+          <h2>Senders <span id="sender-count" class="muted"></span></h2>
+          <button id="sort" type="button">Sort by domain</button>
+        </div>
+        <ul id="senders"></ul>
+        <form id="add-form">
+          <input
+            id="new-sender"
+            type="text"
+            aria-label="New sender"
+            placeholder="name@example.com"
+            autocapitalize="none"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button type="submit">Add</button>
+        </form>
+      </section>
+
+      <section>
+        <h2>Replacement</h2>
+        <p class="muted">Copy the version for the field you are filling in Gmail's filter editor.</p>
+        <div class="bar">
+          <label for="from-output">For <strong>From</strong></label>
+          <button class="primary" type="button" data-copies="from-output" data-field="From">Copy</button>
+        </div>
+        <textarea id="from-output" readonly></textarea>
+        <div class="bar">
+          <label for="words-output">For <strong>Has the words</strong></label>
+          <button type="button" data-copies="words-output" data-field="Has the words">Copy</button>
+        </div>
+        <textarea id="words-output" readonly></textarea>
+        <p class="muted">If that field holds other conditions, replace only its from: part.</p>
+      </section>
+    </main>
+    <p id="status" role="status"></p>
+
+    <script>
+      const filterInput = document.getElementById('filter-input');
+      const fromOutput = document.getElementById('from-output');
+      const wordsOutput = document.getElementById('words-output');
+      const copyButtons = document.querySelectorAll('[data-copies]');
+      const senderList = document.getElementById('senders');
+      const newSender = document.getElementById('new-sender');
+      const status = document.getElementById('status');
+
+      // Second-level labels that registries use under country codes, as in co.nz or com.au.
+      const registryLabels = new Set('ac co com cri edu gen geek gov govt health iwi kiwi maori mil net org parliament school'.split(' '));
+
+      let senders = [];
+      let draggedIndex = null;
+
+      function tokenise(text) {
+        return text.match(/"[^"]*"|[(){}"]|[^\s(){}"]+/g) ?? [];
+      }
+
+      const isFrom = (token) => /^from:/i.test(token);
+      // Anything but a sender: a bracket, OR, an excluded term such as -from:x, or another operator such as subject:.
+      const isSyntax = (token) => token === 'OR' || /^(?:[(){}-]|[a-z_]+:)/i.test(token);
+      const isSeveralWords = (sender) => /^[^"].* /.test(sender);
+
+      function dropFromPrefix(tokens) {
+        const rest = tokens.shift().slice('from:'.length);
+        if (rest) tokens.unshift(rest);
+      }
+
+      // Consumes senders separated by OR up to the closing bracket or the end. Returns null for anything that is not
+      // such a list. Several words from a group beside other senders are refused too, because without the group's
+      // brackets they would no longer belong together.
+      function readList(tokens) {
+        const senders = [];
+        let words = [];
+        const endSender = () => {
+          if (words.length > 0) senders.push(words.join(' '));
+          words = [];
+        };
+        while (tokens.length > 0 && tokens[0] !== ')') {
+          if (isFrom(tokens[0])) dropFromPrefix(tokens);
+          const token = tokens.shift();
+          if (token === 'OR') {
+            endSender();
+          } else if (token === '(') {
+            const group = readList(tokens);
+            const isOnlyChild = senders.length === 0 && (tokens.length === 0 || tokens[0] === ')');
+            const isFollowedProperly = tokens.length === 0 || tokens[0] === ')' || tokens[0] === 'OR';
+            if (!group || words.length > 0 || !isFollowedProperly || (!isOnlyChild && group.some(isSeveralWords))) return null;
+            senders.push(...group);
+          } else if (token === undefined || isSyntax(token)) {
+            return null;
+          } else {
+            words.push(token);
+          }
+        }
+        tokens.shift();
+        endSender();
+        return senders;
+      }
+
+      // Consumes what follows from: together with the senders joined to it by OR, with or without a from: of their own.
+      function readFromCondition(tokens) {
+        const operands = [];
+        do {
+          if (isFrom(tokens[0])) dropFromPrefix(tokens);
+          if (tokens[0] === '(') {
+            tokens.shift();
+            operands.push(readList(tokens));
+          } else {
+            operands.push(tokens.length > 0 && !isSyntax(tokens[0]) ? [tokens.shift()] : null);
+          }
+        } while (tokens[0] === 'OR' && tokens.length > 1 && (isFrom(tokens[1]) || !isSyntax(tokens[1])) && tokens.shift());
+        if (operands.includes(null) || (operands.length > 1 && operands.flat().some(isSeveralWords))) return null;
+        return operands.flat();
+      }
+
+      // The sender list as the From field holds it, with no from: in front.
+      function readFromField(text) {
+        const tokens = tokenise(text);
+        const list = readList(tokens);
+        return tokens.length === 0 ? list : null;
+      }
+
+      // Returns the first readable sender list and how many separate from: conditions the text holds.
+      function readFilter(text) {
+        const tokens = tokenise(text);
+        if (!tokens.some(isFrom)) {
+          // Free text would otherwise pass as one long name and replace the list.
+          const looksLikeSenders = /\sOR\s|\S[@.]\w|@\w/.test(text);
+          return { list: looksLikeSenders ? readFromField(text) : null, conditionCount: 0 };
+        }
+        const conditions = [];
+        while (tokens.length > 0) {
+          if (isFrom(tokens[0])) conditions.push(readFromCondition(tokens));
+          else tokens.shift();
+        }
+        return { list: conditions.find((list) => list?.length > 0) ?? null, conditionCount: conditions.length };
+      }
+
+      // Gmail ignores case in addresses, so senders that differ only in case are the same sender.
+      function uniqueSenders(candidates) {
+        const seen = new Set();
+        return candidates.filter((sender) => {
+          const key = sender.toLowerCase();
+          return !seen.has(key) && seen.add(key);
+        });
+      }
+
+      // The registrable domain, so mail.example.co.nz sorts beside example.co.nz. A sender without a domain is its own key.
+      function baseDomain(sender) {
+        const domain = sender
+          .slice(sender.lastIndexOf('@') + 1)
+          .toLowerCase()
+          .replace(/["*<>]/g, '');
+        const labels = domain.split('.').filter(Boolean);
+        const hasRegistryLabel = labels.at(-1)?.length === 2 && registryLabels.has(labels.at(-2));
+        return labels.slice(hasRegistryLabel ? -3 : -2).join('.');
+      }
+
+      function compareSenders(first, second) {
+        return baseDomain(first).localeCompare(baseDomain(second)) || first.localeCompare(second);
+      }
+
+      function pluralise(count, noun) {
+        return `${count} ${noun}${count === 1 ? '' : 's'}`;
+      }
+
+      function report(message, isError = false) {
+        status.textContent = message;
+        status.classList.toggle('error', isError);
+      }
+
+      function setSenders(list) {
+        senders = list;
+        senderList.replaceChildren(...senders.map(createSenderItem));
+        const joined = senders.join(' OR ');
+        fromOutput.value = joined;
+        wordsOutput.value = joined && `from:(${joined})`;
+        document.getElementById('sender-count').textContent = senders.length || '';
+        document.getElementById('sort').disabled = senders.length < 2;
+        for (const button of copyButtons) button.disabled = senders.length === 0;
+      }
+
+      // insertionIndex counts gaps in the list as shown: 0 is above the first sender, senders.length below the last.
+      function moveSender(fromIndex, insertionIndex) {
+        const reordered = senders.toSpliced(fromIndex, 1);
+        reordered.splice(insertionIndex > fromIndex ? insertionIndex - 1 : insertionIndex, 0, senders[fromIndex]);
+        setSenders(reordered);
+      }
+
+      function createSenderItem(sender, index) {
+        const item = document.createElement('li');
+        item.draggable = true;
+
+        const name = document.createElement('span');
+        name.textContent = sender;
+
+        const removeButton = document.createElement('button');
+        removeButton.type = 'button';
+        removeButton.textContent = 'Remove';
+        removeButton.setAttribute('aria-label', `Remove ${sender}`);
+        removeButton.addEventListener('click', () => {
+          setSenders(senders.toSpliced(index, 1));
+          report(`Removed ${sender}.`);
+          (senderList.children[Math.min(index, senders.length - 1)]?.querySelector('button') ?? newSender).focus();
+        });
+
+        const isAboveMiddle = (event) => {
+          const { top, height } = item.getBoundingClientRect();
+          return event.clientY < top + height / 2;
+        };
+        const clearDropMarker = () => item.classList.remove('drop-before', 'drop-after');
+
+        item.addEventListener('dragstart', (event) => {
+          draggedIndex = index;
+          event.dataTransfer.setData('text/plain', sender);
+          event.dataTransfer.effectAllowed = 'move';
+          item.classList.add('dragging');
+        });
+        item.addEventListener('dragend', () => {
+          draggedIndex = null;
+          item.classList.remove('dragging');
+        });
+        item.addEventListener('dragover', (event) => {
+          if (draggedIndex === null) return;
+          event.preventDefault();
+          const above = isAboveMiddle(event);
+          item.classList.toggle('drop-before', above);
+          item.classList.toggle('drop-after', !above);
+        });
+        item.addEventListener('dragleave', clearDropMarker);
+        item.addEventListener('drop', (event) => {
+          if (draggedIndex === null) return;
+          event.preventDefault();
+          clearDropMarker();
+          const fromIndex = draggedIndex;
+          draggedIndex = null;
+          moveSender(fromIndex, isAboveMiddle(event) ? index : index + 1);
+        });
+
+        item.append(name, removeButton);
+        return item;
+      }
+
+      document.getElementById('parse').addEventListener('click', () => {
+        const { list, conditionCount } = readFilter(filterInput.value);
+        if (!list?.length) {
+          report('No sender list found that can be read. The sender list is unchanged.', true);
+          return;
+        }
+        const unique = uniqueSenders(list);
+        setSenders(unique);
+        const duplicates = list.length - unique.length;
+        report(
+          [
+            `Read ${pluralise(unique.length, 'sender')}.`,
+            duplicates > 0 && `Merged ${pluralise(duplicates, 'duplicate')}.`,
+            conditionCount > 1 && `Only one of ${conditionCount} from: conditions was read.`,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
+      });
+
+      document.getElementById('add-form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (!newSender.value.trim()) return;
+        const added = readFromField(newSender.value);
+        if (!added?.length) {
+          report('That cannot be read as a sender. The list is unchanged.', true);
+          return;
+        }
+        const updated = uniqueSenders([...senders, ...added]);
+        const addedCount = updated.length - senders.length;
+        setSenders(updated);
+        newSender.value = '';
+        report(addedCount > 0 ? `Added ${pluralise(addedCount, 'sender')}.` : 'Already in the list.');
+      });
+
+      document.getElementById('sort').addEventListener('click', () => {
+        setSenders(senders.toSorted(compareSenders));
+        report('Sorted by domain.');
+      });
+
+      for (const button of copyButtons) {
+        button.addEventListener('click', async () => {
+          const output = document.getElementById(button.dataset.copies);
+          try {
+            await navigator.clipboard.writeText(output.value);
+            report(`Copied for the ${button.dataset.field} field.`);
+          } catch {
+            output.focus();
+            output.select();
+            report('The browser blocked copying. The text is selected, so copy it with the keyboard.', true);
+          }
+        });
+      }
+
+      setSenders([]);
+    </script>
+  </body>
+</html>
