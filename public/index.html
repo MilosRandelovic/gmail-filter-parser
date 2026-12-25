@@ -371,6 +371,7 @@
         if (!isUnquoted) return text;
         const sender = text.replace(/^[\s,;]+|[\s,;]+$/g, '');
         const words = sender.split(/[\s,;]+/);
+        // The word is empty when the text holds only separators.
         const brokenWord = words.find((word) => /^(?:-|[a-z][a-z0-9_]*:)?$/i.test(word));
         if (brokenWord !== undefined) throw new SyntaxError(`"${brokenWord || text}" is not a whole sender.`);
         // An address among other words is a sentence, or a list without OR. A name may hold a domain, as in Example.com Team.
@@ -399,7 +400,7 @@
         const conditions = search.all ?? [search];
         const lists = conditions.filter(includesFrom).map(sendersIn);
         const others = conditions.filter((condition) => !includesFrom(condition));
-        // Beside from:a, an address is more likely a sender that has lost its OR than a condition of its own.
+        // Beside from:a, an unquoted address is more likely a sender that has lost its OR than a condition of its own.
         if (lists.length > 0 && others.some(holdsUnquotedAddress)) {
           throw new SyntaxError('An address stands beside the from: condition. Senders need OR between them.');
         }
@@ -419,7 +420,8 @@
         // A copy can start after the first "Matches:". What it then starts with is the rest of a filter when a "Do this:"
         // follows, and the page's own headings otherwise.
         const startsInsideFilter = parts.length > 1 && /\S.*Do this:/s.test(parts[0]);
-        // Later filters are not parsed, so a from: anywhere in one, even an excluded one, counts as more to read.
+        // Every other filter that mentions from:, even in an exclusion, counts as more to read, because later filters are
+        // not parsed. So does the rest of a filter at the start.
         const filters = parts
           .map((part) => part.replace(/Do this:.*$/s, ''))
           .filter((part, index) => /from:/i.test(part) || (index === 0 && startsInsideFilter));
