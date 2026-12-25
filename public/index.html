@@ -450,7 +450,7 @@
       // Gmail ignores case in addresses, and quotes or angle brackets around a whole address do not change it.
       function senderKey(sender) {
         const key = sender.toLowerCase();
-        return key.match(/^["<]+([^\s"<>]+@[^\s"<>]+)[">]+$/)?.[1] ?? key;
+        return key.match(/^["<]+([^\s"<>*]+@[^\s"<>]+)[">]+$/)?.[1] ?? key;
       }
 
       function uniqueSenders(candidates) {
