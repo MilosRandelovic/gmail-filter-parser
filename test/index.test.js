@@ -58,7 +58,7 @@ describe('parsing', () => {
       ['a@example.com', 'b@example.org'],
     ],
     ['names and domains', 'from:("Example Shop" OR *@example.com OR Jane Doe)', ['"Example Shop"', '*@example.com', 'Jane Doe']],
-    ['the included senders beside excluded ones', '(-from:(a@example.com) from:(b@example.org))', ['b@example.org']],
+    ['the included senders beside excluded ones in a group', '(-from:(a@example.com) from:(b@example.org)) has:attachment', ['b@example.org']],
   ])('reads %s', (_description, text, expected) => {
     parse(text);
     expect(listedSenders()).toEqual(expected);
