@@ -12,9 +12,9 @@ It reads the sender list from any of these places:
 | ----------------------------------- | ---------------------------------------------------------------------------------------------- |
 | The filter list in Gmail's settings | `Matches: (from:(news@example.com OR offers@example.org)) Do this: Skip Inbox`                 |
 | The From field                      | `news@example.com OR offers@example.org`, with or without parentheses                          |
-| The Has the words field             | `from:(news@example.com OR offers@example.org)`, or `from:` on each sender with `OR` or braces |
+| The Includes the words field        | `from:(news@example.com OR offers@example.org)`, or `from:` on each sender with `OR` or braces |
 
-The replacement comes in two versions: the bare list for the From field, and `from:(…)` for the Has the words field.
+The replacement comes in two versions: the bare list for the From field, and `from:(…)` for the Includes the words field.
 
 - Only senders are handled. Other conditions, such as a subject, are not carried over, so when a field holds them, replace only its `from:` part.
 - Duplicates are merged, also when they differ only in case or in quotes or angle brackets around an address.
