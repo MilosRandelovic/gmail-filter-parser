@@ -11,7 +11,7 @@ beforeEach(() => {
 });
 
 const element = (id) => window.document.getElementById(id);
-const listedSenders = () => [...window.document.querySelectorAll('#senders span')].map((name) => name.textContent);
+const listedSenders = () => [...window.document.querySelectorAll('#senders span')].map((label) => label.textContent);
 const fromField = () => element('from-output').value;
 const wordsField = () => element('words-output').value;
 const status = () => element('status').textContent;
@@ -40,6 +40,8 @@ describe('parsing', () => {
     ['a group after a bare sender', 'from:a@example.com OR (b@example.org OR c@example.net)', ['a@example.com', 'b@example.org', 'c@example.net']],
     ['a bare sender before a from:', 'a@example.com OR from:(b@example.org OR c@example.net)', ['a@example.com', 'b@example.org', 'c@example.net']],
     ['braces', '{from:a@example.com from:{b@example.org c@example.net}}', ['a@example.com', 'b@example.org', 'c@example.net']],
+    ['a name with a domain in it', 'from:(Example.com Team OR a@example.com)', ['Example.com Team', 'a@example.com']],
+    ['a filter whose other condition ends in a colon', 'from:(a@example.com) subject:(Re:)', ['a@example.com']],
     ['a quoted name alone', '"Example Shop"', ['"Example Shop"']],
     ['nested lists', 'from:((a@example.com OR b@example.org) OR (c@example.net))', ['a@example.com', 'b@example.org', 'c@example.net']],
     ['doubled parentheses', 'from:((Jane Doe OR a@example.com))', ['Jane Doe', 'a@example.com']],
@@ -57,8 +59,8 @@ describe('parsing', () => {
   });
 
   test.each([['from-output'], ['words-output']])('reads its own replacement in %s back unchanged', (output) => {
-    const senders = ['a@example.com', '"Example Shop"', 'Jane Doe', '@example.org'];
-    parse('Matches: (from:(a@example.com OR "Example Shop" OR Jane Doe OR @example.org))');
+    const senders = ['Jane Doe', 'a@example.com', '"Example Shop"', '@example.org'];
+    parse('Matches: (from:(Jane Doe OR a@example.com OR "Example Shop" OR @example.org))');
     const replacement = element(output).value;
     parse('from:(other@example.net)');
     parse(replacement);
@@ -78,8 +80,17 @@ describe('parsing', () => {
     ['other conditions only', 'subject:(hello OR offer@example.com)'],
     ['free text', 'Skip Inbox, Apply label'],
     ['free text with an address in it', 'Please write to b@example.org today'],
-    ['addresses without OR between them', 'b@example.org, c@example.net'],
+    ['free text with a domain in it', 'See example.org for details'],
+    ['addresses without OR between them', 'b@example.org c@example.net'],
+    ['addresses joined by a comma', 'from:(b@example.org,c@example.net)'],
+    ['domains without OR between them', 'from:(example.org example.net)'],
+    ['an address beside a from:', 'from:b@example.org c@example.net'],
+    ['an address beside a name that is cut in two', 'from:Jane Doe OR b@example.org'],
+    ['an address above a settings row without a from:', 'b@example.org Matches: subject:hello Do this: Delete it'],
+    ['an operator with nothing after it', 'from:(b@example.org OR subject:)'],
     ['an empty list', 'from:()'],
+    ['an empty list in braces', 'from:{}'],
+    ['an address among other words', 'from:(Jane Doe b@example.org)'],
     ['only excluded senders', '-from:(b@example.org)'],
     ['excluded senders in a group', 'subject:(invoice) -{from:b@example.org} -(from:(c@example.net))'],
     ['excluded senders inside the list', 'from:(b@example.org OR -c@example.net)'],
@@ -87,10 +98,11 @@ describe('parsing', () => {
     ['another condition among the senders', 'from:(b@example.org OR subject:hello OR from:c@example.net)'],
     ['another condition as an alternative', 'from:(b@example.org) OR subject:hello'],
     ['senders under another condition of the same filter', 'Matches: subject:(b@example.org OR c@example.net) Do this: Delete it'],
-    ['an unopened parenthesis', 'b@example.org) OR c@example.net'],
+    ['an unopened parenthesis', 'Jane Doe) OR b@example.org'],
     ['a list cut off before its end', 'from:(b@example.org OR c@exam'],
+    ['an OR with nothing before it', 'OR b@example.org'],
     ['an OR with nothing after it', 'b@example.org OR'],
-    ['an unpaired quote', 'from:("Shop OR b@example.org)'],
+    ['an unpaired quote', 'b@example.org OR "'],
   ])('keeps the list and reports %s', (_description, text) => {
     parse('from:(a@example.com)');
     parse(text);
@@ -104,10 +116,22 @@ describe('parsing', () => {
     expect(status()).toContain('Merged 1 duplicate');
   });
 
-  test('says when it reads only the first of several filters', () => {
-    parse('Matches: from:(a@example.com)\nDo this: Star it\nMatches: from:(b@example.org)\nDo this: Delete it');
+  test.each([
+    ['two filters', 'Matches: from:(a@example.com) Do this: Star it Matches: from:(b@example.org) Do this: Delete it'],
+    ['two filters copied from after the first label', 'from:(a@example.com) Do this: Star it Matches: from:(b@example.org) Do this: Delete it'],
+    ['a later filter that cannot be read', 'Matches: from:(a@example.com) Do this: Star it Matches: from:(b OR subject:c) Do this: Delete it'],
+    ['two conditions in one filter', 'from:(a@example.com) from:(b@example.org)'],
+  ])('reads only the first from: condition of %s and says so', (_description, text) => {
+    parse(text);
     expect(listedSenders()).toEqual(['a@example.com']);
-    expect(status()).toContain('Only the first of 2');
+    expect(status()).toContain('Only the first');
+  });
+
+  test('says when the filter has other conditions', () => {
+    parse('from:(a@example.com)');
+    expect(status()).toBe('Read 1 sender.');
+    parse('from:(a@example.com) invoice');
+    expect(status()).toContain('left out');
   });
 
   test('shows pasted markup as text', () => {
@@ -158,6 +182,7 @@ test.each([
   ['@Example.IO', 'example.io'],
   ['mail.example.co.uk', 'example.co.uk'],
   ['Jane Doe', 'jane doe'],
+  ['"J.R.R. Doe"', 'j.r.r. doe'],
 ])('takes the base domain of %s as %s', (sender, expected) => {
   expect(window.baseDomain(sender)).toBe(expected);
 });
