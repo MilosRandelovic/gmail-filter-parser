@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="description" content="Edit the sender list of a Gmail filter: paste it, add, remove or sort senders, and copy the replacement back.">
+    <!-- With no source allowed, the browser refuses to load anything or to send a request or a form. It does not stop the page from navigating; the script must never do that, and only review holds it. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    >
+    <title>Gmail filter parser</title>
+    <style>
+      :root {
+        --background: light-dark(#f6f7f5, #161917);
+        --surface: light-dark(#ffffff, #1f2421);
+        --text: light-dark(#1c211e, #e6eae7);
+        --muted: light-dark(#5b655f, #9ba69f);
+        --border: light-dark(#d5dad6, #38403b);
+        --accent: light-dark(#1b6b4a, #6cc79c);
+        --on-accent: light-dark(#ffffff, #10231a);
+        --error: light-dark(#a8321f, #f0917f);
+        --monospace: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 2.5rem 1.25rem 4rem;
+        background: var(--background);
+        color: var(--text);
+        font:
+          1rem / 1.5 system-ui,
+          sans-serif;
+      }
+
+      main {
+        display: grid;
+        gap: 2rem;
+        max-width: 44rem;
+        margin: 0 auto;
+      }
+
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+
+      h1 {
+        font-size: 1.6rem;
+        letter-spacing: -0.015em;
+      }
+
+      h2,
+      label.heading {
+        font-size: 1rem;
+        font-weight: 650;
+      }
+
+      section {
+        display: grid;
+        gap: 0.6rem;
+      }
+
+      .muted {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+
+      textarea,
+      input {
+        width: 100%;
+        padding: 0.6rem 0.75rem;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface);
+        color: inherit;
+        font: 0.875rem / 1.5 var(--monospace);
+      }
+
+      textarea {
+        display: block;
+        min-height: 8rem;
+        resize: vertical;
+        overflow-wrap: anywhere;
+      }
+
+      ::placeholder {
+        color: var(--muted);
+        opacity: 0.75;
+      }
+
+      button {
+        padding: 0.45rem 0.9rem;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface);
+        color: inherit;
+        font:
+          500 0.9rem / 1.4 system-ui,
+          sans-serif;
+        cursor: pointer;
+      }
+
+      button:disabled {
+        color: var(--muted);
+        cursor: default;
+      }
+
+      button:hover:not(:disabled) {
+        border-color: var(--accent);
+      }
+
+      button.primary:not(:disabled) {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .message {
+        flex: 1;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      .message.error {
+        color: var(--error);
+      }
+
+      #senders {
+        margin: 0;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface);
+        list-style: none;
+      }
+
+      #senders:empty::before {
+        display: block;
+        padding: 1rem 0.75rem;
+        color: var(--muted);
+        font-size: 0.9rem;
+        content: "No senders yet. Parse a filter or add one below.";
+      }
+
+      #senders li {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.3rem 0.4rem 0.3rem 0.75rem;
+        cursor: grab;
+      }
+
+      #senders li + li {
+        border-top: 1px solid var(--border);
+      }
+
+      #senders li.dragging {
+        opacity: 0.4;
+      }
+
+      #senders li.drop-before {
+        box-shadow: inset 0 2px var(--accent);
+      }
+
+      #senders li.drop-after {
+        box-shadow: inset 0 -2px var(--accent);
+      }
+
+      #senders span {
+        flex: 1;
+        min-width: 0;
+        font: 0.875rem / 1.5 var(--monospace);
+        overflow-wrap: anywhere;
+      }
+
+      #senders button {
+        padding: 0.2rem 0.6rem;
+        border-color: transparent;
+        background: none;
+        color: var(--muted);
+        font-size: 0.825rem;
+      }
+
+      #senders button:hover {
+        color: var(--error);
+      }
+
+      #add-form {
+        display: flex;
+        gap: 0.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Gmail filter parser</h1>
+        <p class="muted">Edit the senders in a Gmail filter. What you paste never leaves this page.</p>
+      </header>
+
+      <section>
+        <label class="heading" for="filter-input">Current filter</label>
+        <p class="muted">Paste it from the filter list in Gmail's settings, or from the From or Includes the words field.</p>
+        <textarea id="filter-input" spellcheck="false" placeholder="from:(news@example.com OR offers@example.org)"></textarea>
+        <div class="bar">
+          <span id="parse-message" class="message" role="status"></span>
+          <button id="parse" class="primary" type="button">Parse</button>
+        </div>
+      </section>
+
+      <section>
+        <div class="bar">
+          <h2>Senders <span id="sender-count" class="muted"></span></h2>
+          <button id="sort" type="button">Sort by domain</button>
+        </div>
+        <ul id="senders"></ul>
+        <form id="add-form">
+          <input
+            id="new-sender"
+            type="text"
+            aria-label="New sender"
+            placeholder="name@example.com"
+            autocapitalize="none"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button type="submit">Add</button>
+        </form>
+        <p id="add-message" class="message" role="status"></p>
+      </section>
+
+      <section>
+        <h2>Replacement</h2>
+        <p class="muted">Copy the version for the field you are filling in Gmail's filter editor.</p>
+        <div class="bar">
+          <label for="from-output">For <strong>From</strong></label>
+          <span class="message" role="status"></span>
+          <button class="primary" type="button" data-copies="from-output">Copy</button>
+        </div>
+        <textarea id="from-output" readonly></textarea>
+        <div class="bar">
+          <label for="words-output">For <strong>Includes the words</strong></label>
+          <span class="message" role="status"></span>
+          <button type="button" data-copies="words-output">Copy</button>
+        </div>
+        <textarea id="words-output" readonly></textarea>
+        <p class="muted">If that field holds other conditions, replace only its from: part.</p>
+      </section>
+    </main>
+
+    <script>
+      const filterInput = document.getElementById('filter-input');
+      const fromOutput = document.getElementById('from-output');
+      const wordsOutput = document.getElementById('words-output');
+      const copyButtons = document.querySelectorAll('[data-copies]');
+      const senderList = document.getElementById('senders');
+      const newSender = document.getElementById('new-sender');
+      const parseMessageElement = document.getElementById('parse-message');
+      const addMessageElement = document.getElementById('add-message');
+      const messageElements = document.querySelectorAll('.message');
+
+      // Second-level labels that registries use under country codes, as in co.nz or com.au.
+      const registryLabels = new Set('ac co com cri edu gen geek gov govt health iwi kiwi maori mil net org parliament school'.split(' '));
+
+      let senders = [];
+      let draggedIndex = null;
+
+      function tokenise(text) {
+        return text.match(/"[^"]*"|[(){}"]|[^\s(){}"]+/g) ?? [];
+      }
+
+      const isConjunction = (token) => token === 'OR' || token === 'AND';
+
+      // Parses a Gmail search up to the closing bracket, or to the end of the text when no closing is given. A node is
+      // one of { text, isUnquoted }, { any: nodes }, { all: nodes }, { operator, operand } and { excluded: node }.
+      // Neighbouring unquoted words form one text, so that a name stays whole. tryReading shows the
+      // message of every SyntaxError to the user.
+      function parseSearch(tokens, closing) {
+        // Outside braces every group is required, and the nodes inside one group are alternatives joined by OR.
+        const groups = [];
+        let conjunction = null;
+        while (tokens.length > 0 && tokens[0] !== closing) {
+          if (isConjunction(tokens[0])) {
+            if (conjunction || groups.length === 0) throw new SyntaxError(`${tokens[0]} has nothing before it.`);
+            if (closing === '}' && tokens[0] === 'AND') throw new SyntaxError('AND stands inside braces, which join with OR.');
+            conjunction = tokens.shift();
+            continue;
+          }
+          const node = parseNode(tokens);
+          const previous = groups.at(-1)?.at(-1);
+          if (conjunction === 'OR') groups.at(-1).push(node);
+          else if (!conjunction && node.isUnquoted && previous?.isUnquoted && closing !== '}') previous.text += ` ${node.text}`;
+          else groups.push([node]);
+          conjunction = null;
+        }
+        if (conjunction) throw new SyntaxError(`${conjunction} has nothing after it.`);
+        if (closing && tokens.shift() !== closing) throw new SyntaxError('A bracket is not closed, so the filter may be cut off.');
+        if (groups.length === 0) throw new SyntaxError('There are no senders to read.');
+        // Braces join their nodes with OR, as in {from:a from:b}.
+        if (closing === '}') return { any: groups.flat() };
+        const nodes = groups.map((alternatives) => (alternatives.length === 1 ? alternatives[0] : { any: alternatives }));
+        // A nested { all } is merged into the one around it, so that includedSenderLists sees every required condition.
+        return nodes.length === 1 ? nodes[0] : { all: nodes.flatMap((node) => node.all ?? [node]) };
+      }
+
+      function parseNode(tokens) {
+        const token = tokens.shift();
+        if (token === '(') return parseSearch(tokens, ')');
+        if (token === '{') return parseSearch(tokens, '}');
+        if (token === '"') throw new SyntaxError('A quote is not closed.');
+        if (token === ')' || token === '}') throw new SyntaxError('A bracket is closed but never opened.');
+        if (token.startsWith('"')) return { text: token, isUnquoted: false };
+
+        const [, prefix, rest] = token.match(/^(-|[a-z][a-z0-9_]*:)(.*)$/i) ?? [];
+        const next = tokens[0];
+        const isNextOperand = next && !/^[)}]$/.test(next) && !isConjunction(next);
+        // In "subject:Re: from:(…)" the from: is a condition of its own, not what "Re:" applies to.
+        const isNextFrom = prefix !== '-' && /^from:/i.test(next);
+        const hasOperand = rest || (isNextOperand && !isNextFrom);
+        if (prefix && hasOperand) {
+          if (rest) tokens.unshift(rest);
+          const operand = parseNode(tokens);
+          return prefix === '-' ? { excluded: operand } : { operator: prefix.toLowerCase(), operand };
+        }
+        // A prefix with nothing after it stays text, as in subject:(Re:). readSender refuses it as a sender.
+        return { text: token, isUnquoted: true };
+      }
+
+      // Whether the node asks for senders to include. A from: inside an exclusion does not.
+      function includesFrom(node) {
+        if (node.operator) return node.operator === 'from:';
+        return (node.any ?? node.all ?? []).some(includesFrom);
+      }
+
+      function looksLikeAddress(text) {
+        return /@|\w\.[a-z]{2,}/i.test(text);
+      }
+
+      function readSender({ text, isUnquoted }) {
+        if (!isUnquoted) return text;
+        const sender = text.replace(/^[\s,;]+|[\s,;]+$/g, '');
+        const words = sender.split(/[\s,;]+/);
+        // The word is empty when the text holds only separators.
+        const brokenWord = words.find((word) => /^(?:-|[a-z][a-z0-9_]*:)?$/i.test(word));
+        if (brokenWord !== undefined) throw new SyntaxError(`"${brokenWord || text}" is not a whole sender.`);
+        // An address among other words is a sentence, or a list without OR. A name may hold a domain, as in Example.com Team.
+        const isSeveral = words.length > 1 && (sender.includes('@') || words.every(looksLikeAddress));
+        if (isSeveral) throw new SyntaxError(`"${sender.slice(0, 60)}" is not one sender. Senders need OR between them.`);
+        return sender;
+      }
+
+      // The senders of a node that is nothing but a list of them. Throws for any other node, because senders taken from
+      // a part of a condition would make a filter that matches different mail.
+      function sendersIn(node) {
+        if (node.any) return node.any.flatMap(sendersIn);
+        if (node.operator === 'from:') return sendersIn(node.operand);
+        if (!node.text) throw new SyntaxError('Something other than senders is among the senders.');
+        return [readSender(node)];
+      }
+
+      // Skips exclusions and operands, so an address in subject:(…) or -from:(…) does not count.
+      function holdsUnquotedAddress(node) {
+        if (node.text) return node.isUnquoted && looksLikeAddress(node.text);
+        return (node.any ?? node.all ?? []).some(holdsUnquotedAddress);
+      }
+
+      // One sender list for each from: condition that the search requires, and whether the search has other conditions.
+      function includedSenderLists(search) {
+        const conditions = search.all ?? [search];
+        const lists = conditions.filter(includesFrom).map(sendersIn);
+        const others = conditions.filter((condition) => !includesFrom(condition));
+        // Beside from:a, an unquoted address is more likely a sender that has lost its OR than a condition of its own.
+        if (lists.length > 0 && others.some(holdsUnquotedAddress)) {
+          throw new SyntaxError('An address stands beside the from: condition. Senders need OR between them.');
+        }
+        return { lists, hasOtherConditions: others.length > 0 };
+      }
+
+      // Reads what the user typed or pasted without from:, such as the text of the From field.
+      function readSenders(text) {
+        return sendersIn(parseSearch(tokenise(text)));
+      }
+
+      // Returns the first sender list in the pasted text, whether the text holds more from: conditions or starts with the
+      // rest of another filter, and whether the filter it comes from has other conditions.
+      function readFilter(text) {
+        // The settings page writes each filter as "Matches: <search> Do this: <actions>".
+        const parts = text.split('Matches:');
+        // A copy can start after the first "Matches:". What it then starts with is the rest of a filter when a "Do this:"
+        // follows, and the page's own headings otherwise.
+        const startsInsideFilter = parts.length > 1 && /\S.*Do this:/s.test(parts[0]);
+        // Whether another filter holds more to read is judged only by whether it mentions from:, even in an exclusion,
+        // because later filters are not parsed. The rest of a filter at the start always counts.
+        const filters = parts
+          .map((part) => part.replace(/Do this:.*$/s, ''))
+          .filter((part, index) => /from:/i.test(part) || (index === 0 && startsInsideFilter));
+        for (const [index, filter] of filters.entries()) {
+          const search = parseSearch(tokenise(filter));
+          const { lists, hasOtherConditions } = includedSenderLists(search);
+          if (lists.length > 0) return { list: lists[0], hasMore: lists.length > 1 || filters.length > 1, hasOtherConditions };
+          if (index === 0 && startsInsideFilter && holdsUnquotedAddress(search)) {
+            throw new SyntaxError('The text starts partway through a filter, perhaps inside its senders.');
+          }
+        }
+        if (filters.length > 0 || parts.length > 1) throw new SyntaxError('There is no from: condition with senders to include.');
+
+        const list = readSenders(text);
+        const [first] = list;
+        const isLoneName = list.length === 1 && !first.startsWith('"') && (/\s/.test(first) || !looksLikeAddress(first));
+        if (isLoneName) throw new SyntaxError('This could be ordinary text. Put a name in quotes, or add it by hand.');
+        return { list, hasMore: false, hasOtherConditions: false };
+      }
+
+      // Calls a reader and returns its result, or shows in the message element given why the text was refused and returns null.
+      function tryReading(reader, text, messageElement) {
+        try {
+          return reader(text);
+        } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+          report(messageElement, `${error.message} The sender list is unchanged.`, true);
+          return null;
+        }
+      }
+
+      // Beside other senders an unquoted name goes in parentheses, which hold its words together around the OR.
+      function writeSenders(list) {
+        return list.map((sender) => (list.length > 1 && /^[^"].*\s/.test(sender) ? `(${sender})` : sender)).join(' OR ');
+      }
+
+      // Gmail ignores case, and quotes or angle brackets around an address do not change it. A pattern with * keeps its
+      // quotes, because it is not known that Gmail reads the two alike.
+      function senderKey(sender) {
+        const key = sender.toLowerCase();
+        return key.match(/^["<]+([^\s"<>*]+@[^\s"<>*]+)[">]+$/)?.[1] ?? key;
+      }
+
+      function uniqueSenders(candidates) {
+        const seen = new Set();
+        return candidates.filter((sender) => {
+          const key = senderKey(sender);
+          const isNew = !seen.has(key);
+          seen.add(key);
+          return isNew;
+        });
+      }
+
+      // The base domain, so mail.example.co.nz sorts beside example.co.nz. A name of several words is its own key.
+      function baseDomain(sender) {
+        const domain = sender
+          .slice(sender.lastIndexOf('@') + 1)
+          .toLowerCase()
+          .replace(/["*<>]/g, '');
+        if (/\s/.test(domain)) return domain;
+        const labels = domain.split('.').filter(Boolean);
+        const hasRegistryLabel = labels.at(-1)?.length === 2 && registryLabels.has(labels.at(-2));
+        return labels.slice(hasRegistryLabel ? -3 : -2).join('.');
+      }
+
+      function compareSenders(first, second) {
+        return baseDomain(first).localeCompare(baseDomain(second)) || first.localeCompare(second);
+      }
+
+      function pluralise(count, noun) {
+        return `${count} ${noun}${count === 1 ? '' : 's'}`;
+      }
+
+      function clearMessages() {
+        for (const messageElement of messageElements) messageElement.textContent = '';
+      }
+
+      // Shows a message beside the control it is about. Only the latest one stays, because an older one may no longer hold.
+      function report(messageElement, text, isError = false) {
+        clearMessages();
+        messageElement.textContent = text;
+        messageElement.classList.toggle('error', isError);
+      }
+
+      function setSenders(list) {
+        clearMessages();
+        senders = list;
+        senderList.replaceChildren(...senders.map(createSenderItem));
+        const joined = writeSenders(senders);
+        fromOutput.value = joined;
+        wordsOutput.value = joined && `from:(${joined})`;
+        document.getElementById('sender-count').textContent = senders.length || '';
+        document.getElementById('sort').disabled = senders.length < 2;
+        for (const button of copyButtons) button.disabled = senders.length === 0;
+      }
+
+      // insertionIndex counts gaps in the list as shown: 0 is above the first sender, senders.length below the last.
+      function moveSender(fromIndex, insertionIndex) {
+        const reordered = senders.toSpliced(fromIndex, 1);
+        reordered.splice(insertionIndex > fromIndex ? insertionIndex - 1 : insertionIndex, 0, senders[fromIndex]);
+        setSenders(reordered);
+      }
+
+      function createSenderItem(sender, index) {
+        const item = document.createElement('li');
+        item.draggable = true;
+
+        const label = document.createElement('span');
+        label.textContent = sender;
+
+        const removeButton = document.createElement('button');
+        removeButton.type = 'button';
+        removeButton.textContent = 'Remove';
+        removeButton.setAttribute('aria-label', `Remove ${sender}`);
+        removeButton.addEventListener('click', () => {
+          setSenders(senders.toSpliced(index, 1));
+          (senderList.children[Math.min(index, senders.length - 1)]?.querySelector('button') ?? newSender).focus();
+        });
+
+        const isAboveMiddle = (event) => {
+          const { top, height } = item.getBoundingClientRect();
+          return event.clientY < top + height / 2;
+        };
+        const clearDropMarker = () => item.classList.remove('drop-before', 'drop-after');
+
+        item.addEventListener('dragstart', (event) => {
+          draggedIndex = index;
+          event.dataTransfer.setData('text/plain', sender);
+          event.dataTransfer.effectAllowed = 'move';
+          item.classList.add('dragging');
+        });
+        item.addEventListener('dragend', () => {
+          draggedIndex = null;
+          item.classList.remove('dragging');
+        });
+        item.addEventListener('dragover', (event) => {
+          if (draggedIndex === null) return;
+          event.preventDefault();
+          const above = isAboveMiddle(event);
+          item.classList.toggle('drop-before', above);
+          item.classList.toggle('drop-after', !above);
+        });
+        item.addEventListener('dragleave', clearDropMarker);
+        item.addEventListener('drop', (event) => {
+          if (draggedIndex === null) return;
+          event.preventDefault();
+          clearDropMarker();
+          const fromIndex = draggedIndex;
+          draggedIndex = null;
+          moveSender(fromIndex, isAboveMiddle(event) ? index : index + 1);
+        });
+
+        item.append(label, removeButton);
+        return item;
+      }
+
+      document.getElementById('parse').addEventListener('click', () => {
+        const result = tryReading(readFilter, filterInput.value, parseMessageElement);
+        if (!result) return;
+        const { list, hasMore, hasOtherConditions } = result;
+        const unique = uniqueSenders(list);
+        setSenders(unique);
+        const duplicates = list.length - unique.length;
+        report(
+          parseMessageElement,
+          [
+            `Read ${pluralise(unique.length, 'sender')}.`,
+            duplicates > 0 && `Merged ${pluralise(duplicates, 'duplicate')}.`,
+            hasMore && 'Only the first from: condition with senders was read.',
+            hasOtherConditions && 'The other conditions of the filter are left out.',
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
+      });
+
+      document.getElementById('add-form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (!newSender.value.trim()) return;
+        const added = tryReading(readSenders, newSender.value, addMessageElement);
+        if (!added) return;
+        const updated = uniqueSenders([...senders, ...added]);
+        const isAlreadyListed = updated.length === senders.length;
+        const duplicates = senders.length + added.length - updated.length;
+        setSenders(updated);
+        newSender.value = '';
+        if (isAlreadyListed) report(addMessageElement, 'Already in the list.');
+        else if (duplicates > 0) report(addMessageElement, `Merged ${pluralise(duplicates, 'duplicate')}.`);
+      });
+
+      document.getElementById('sort').addEventListener('click', () => {
+        setSenders(senders.toSorted(compareSenders));
+      });
+
+      for (const button of copyButtons) {
+        button.addEventListener('click', async () => {
+          const output = document.getElementById(button.dataset.copies);
+          const messageElement = button.parentElement.querySelector('.message');
+          try {
+            await navigator.clipboard.writeText(output.value);
+            report(messageElement, 'Copied.');
+          } catch {
+            output.focus();
+            output.select();
+            report(messageElement, 'The browser blocked copying. The text is selected, so copy it with the keyboard.', true);
+          }
+        });
+      }
+
+      setSenders([]);
+    </script>
+  </body>
+</html>
